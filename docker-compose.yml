@@ -1,0 +1,32 @@
+# Réglages communs aux deux variantes
+x-dst-common: &dst-common
+  build: .
+  image: dadspeechtotext:dev
+  env_file: .env
+  volumes:
+    - models:/models        # cache des modèles Whisper (téléchargés une seule fois)
+    - ./audio:/audio        # dossier des mémos à transcrire
+
+services:
+  # Variante par défaut : carte NVIDIA (CUDA)
+  dst:
+    <<: *dst-common
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # Variante sans carte NVIDIA (AMD, Intel, Mac...) : processeur uniquement
+  # Utilisation : docker compose run --rm dst-cpu transcribe /audio/mon_memo.m4a
+  dst-cpu:
+    <<: *dst-common
+    profiles: ["cpu"]
+    environment:
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+
+volumes:
+  models:

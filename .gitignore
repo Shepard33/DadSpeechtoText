@@ -1,0 +1,19 @@
+# Secrets
+.env
+
+# Données personnelles : les mémos ne doivent jamais être publiés
+audio/*
+!audio/.gitkeep
+*.m4a
+*.mp3
+*.wav
+*.ogg
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Divers
+.DS_Store
+Thumbs.db

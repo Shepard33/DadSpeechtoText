@@ -1,0 +1,10 @@
+# Versions validées sur RTX 5070 (Blackwell) - nov. 2026
+# Pas de PyTorch : faster-whisper s'appuie sur CTranslate2.
+faster-whisper==1.2.1
+ctranslate2==4.8.1
+# Décodage audio : PyAV 19+ a supprimé un argument utilisé par faster-whisper 1.2.1
+av==15.1.0
+
+# Bibliothèques CUDA fournies par pip (évite une image de base nvidia/cuda de plusieurs Go)
+nvidia-cublas-cu12==12.6.4.1
+nvidia-cudnn-cu12==9.5.1.17
