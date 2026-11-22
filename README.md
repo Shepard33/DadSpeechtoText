@@ -34,16 +34,18 @@ Ses contraintes :
 
 ```mermaid
 flowchart LR
-    A["📱 iPhone<br/>app Dictaphone / Telegram"] -->|mémo vocal| B["🤖 Bot Telegram"]
-    B --> C["🎙️ Whisper<br/>faster-whisper, GPU"]
-    C --> D["🧠 LLM local<br/>mise en forme, résumé, actions"]
-    D -->|texte| B
+    A["📱 iPhone de papa<br/>app Dictaphone + Telegram"] -->|"1. mémo vocal"| T["☁️ Serveurs Telegram<br/>transport uniquement"]
+    T -->|"2. le bot récupère le mémo<br/>(connexion sortante, aucun port ouvert)"| B
     subgraph PC["🖥️ PC de la maison – un seul docker compose"]
-        B
-        C
-        D
+        B["🤖 Bot DST"] --> C["🎙️ Whisper<br/>faster-whisper, GPU"]
+        C --> D["🧠 LLM local<br/>mise en forme, résumé, actions"]
+        D --> B
     end
+    B -->|"3. texte + résumé"| T
+    T -->|"4. réponse dans la conversation"| A
 ```
+
+Le PC n'a besoin d'**aucun port ouvert** ni d'aucun nom de domaine : c'est lui qui va chercher les nouveaux messages chez Telegram.
 
 ## Démarrage rapide
 
@@ -97,6 +99,14 @@ Sur les silences de fin d'enregistrement, Whisper invente parfois des phrases co
 DST les élimine de deux façons :
 - un filtre de détection de la voix (VAD) qui ignore les silences ;
 - une liste de formules parasites connues, supprimées du texte.
+
+### Bonnes pratiques du dépôt
+
+- **Dépendances épinglées** : toutes les versions sont fixées dans `requirements.txt`. Une mise à jour non maîtrisée de PyAV (le décodeur audio) a déjà cassé la transcription pendant le développement.
+- **Fins de ligne imposées en LF** (`.gitattributes`) : le code tourne dans un conteneur Linux, même quand il est cloné sous Windows. Ça évite les erreurs dues aux fins de ligne Windows (CRLF).
+- **Secrets hors du dépôt** : le fichier `.env` (jeton du bot, identifiants) est ignoré par git. Seul `.env.example` est publié.
+- **Données personnelles hors du dépôt** : aucun fichier audio n'est jamais publié (`audio/` et `*.m4a` sont ignorés).
+- **Conteneur non-root** : l'application tourne avec un utilisateur dédié, sans droits administrateur.
 
 ## Confidentialité
 
