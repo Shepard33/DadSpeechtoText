@@ -7,6 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     # Les modèles Whisper sont téléchargés une seule fois dans ce dossier (monté en volume)
     HF_HOME=/models
 
+# Fuseaux horaires : pour que les logs soient à l'heure locale (variable TZ)
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tzdata \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 COPY requirements.txt .

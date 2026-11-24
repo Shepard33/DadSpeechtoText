@@ -46,6 +46,7 @@ class Transcriber:
         segments, info = self.model.transcribe(
             audio_path,
             language=self.config.language,
+            hotwords=self.config.hotwords,  # aide pour les noms propres
             vad_filter=True,  # ignore les silences : moins d'hallucinations
             condition_on_previous_text=False,  # évite qu'une erreur se répète en boucle
         )

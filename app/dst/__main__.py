@@ -1,7 +1,8 @@
 """Point d'entrée en ligne de commande.
 
-Exemple :
+Exemples :
     docker compose run --rm dst transcribe /audio/mon_memo.m4a
+    docker compose up -d          (lance le bot Telegram en arrière-plan)
 """
 
 import argparse
@@ -45,6 +46,12 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bot(args: argparse.Namespace) -> int:
+    from .bot import run
+
+    return run()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="dst", description="DadSpeechToText - agent IA local pour mémos vocaux"
@@ -56,6 +63,9 @@ def main() -> int:
     p.add_argument("files", nargs="+", help="chemins des fichiers audio (dans /audio)")
     p.add_argument("--save", action="store_true", help="enregistrer un .txt à côté de chaque audio")
     p.set_defaults(func=cmd_transcribe)
+
+    p = sub.add_parser("bot", help="lancer le bot Telegram")
+    p.set_defaults(func=cmd_bot)
 
     args = parser.parse_args()
     if not args.command:

@@ -8,3 +8,6 @@ av==15.1.0
 # Bibliothèques CUDA fournies par pip (évite une image de base nvidia/cuda de plusieurs Go)
 nvidia-cublas-cu12==12.6.4.1
 nvidia-cudnn-cu12==9.5.1.17
+
+# Bot Telegram (connexion sortante uniquement : aucun port à ouvrir)
+python-telegram-bot==22.8

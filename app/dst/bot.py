@@ -1,0 +1,203 @@
+"""Bot Telegram : reçoit un mémo vocal, renvoie sa transcription.
+
+Le bot interroge les serveurs de Telegram (connexion sortante, "polling") :
+aucun port à ouvrir sur la box, aucun nom de domaine nécessaire.
+"""
+
+import asyncio
+import logging
+import sys
+import tempfile
+from pathlib import Path
+
+from telegram import Message, Update
+from telegram.constants import ChatAction
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
+from .config import TelegramConfig
+from .transcriber import Transcriber
+
+log = logging.getLogger("dst.bot")
+
+# Limite de l'API Telegram pour les bots : 20 Mo par fichier téléchargé
+MAX_FILE_SIZE = 20 * 1024 * 1024
+# Limite de Telegram : 4096 caractères par message (on garde une marge)
+MAX_MESSAGE_LENGTH = 4000
+
+# Tout ce qui peut contenir de l'audio : message vocal, fichier audio,
+# fichier .m4a de l'app Dictaphone envoyé comme document, vidéo...
+AUDIO_FILTER = (
+    filters.VOICE
+    | filters.AUDIO
+    | filters.VIDEO
+    | filters.VIDEO_NOTE
+    | filters.Document.AUDIO
+    | filters.Document.VIDEO
+    | filters.Document.FileExtension("m4a")
+)
+
+WELCOME = (
+    "Bonjour ! Je suis DST, je transforme vos mémos vocaux en texte.\n\n"
+    "Depuis l'app Dictaphone de l'iPhone : touchez un enregistrement, "
+    "puis « … » → Partager → Telegram → choisissez-moi.\n"
+    "Vous pouvez aussi m'envoyer directement un message vocal."
+)
+
+
+def _format_duration(seconds: float) -> str:
+    minutes, secs = divmod(round(seconds), 60)
+    return f"{minutes} min {secs:02d} s" if minutes else f"{secs} s"
+
+
+def _split_text(text: str, limit: int = MAX_MESSAGE_LENGTH) -> list[str]:
+    """Découpe un long texte en morceaux, de préférence entre deux mots."""
+    chunks = []
+    while len(text) > limit:
+        cut = text.rfind(" ", 0, limit)
+        if cut <= 0:
+            cut = limit
+        chunks.append(text[:cut])
+        text = text[cut:].lstrip()
+    chunks.append(text)
+    return chunks
+
+
+def _get_attachment(message: Message):
+    """Renvoie la pièce jointe audio du message et une extension de fichier."""
+    if message.voice:
+        return message.voice, ".ogg"
+    if message.video_note:
+        return message.video_note, ".mp4"
+    attachment = message.audio or message.video or message.document
+    suffix = Path(getattr(attachment, "file_name", None) or "").suffix or ".audio"
+    return attachment, suffix
+
+
+class DSTBot:
+    def __init__(self, config: TelegramConfig, transcriber: Transcriber):
+        self.config = config
+        self.transcriber = transcriber
+
+    async def _is_allowed(self, update: Update) -> bool:
+        user = update.effective_user
+        if user and user.id in self.config.allowed_user_ids:
+            return True
+        # Inconnu : on lui donne son identifiant (utile pour l'ajouter au .env)
+        user_id = user.id if user else "inconnu"
+        log.warning("Accès refusé pour l'identifiant %s", user_id)
+        if update.effective_message:
+            await update.effective_message.reply_text(
+                "Désolé, ce bot est privé.\n"
+                f"Votre identifiant Telegram : {user_id}\n"
+                "(à ajouter dans TELEGRAM_ALLOWED_USER_IDS pour autoriser l'accès)"
+            )
+        return False
+
+    async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._is_allowed(update):
+            await update.effective_message.reply_text(WELCOME)
+
+    async def text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if await self._is_allowed(update):
+            await update.effective_message.reply_text(
+                "Envoyez-moi un mémo vocal et je vous renvoie le texte."
+            )
+
+    async def audio(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not await self._is_allowed(update):
+            return
+        message = update.effective_message
+        attachment, suffix = _get_attachment(message)
+
+        if attachment.file_size and attachment.file_size > MAX_FILE_SIZE:
+            await message.reply_text(
+                "Ce fichier dépasse 20 Mo, la limite de Telegram pour les bots. "
+                "Essayez avec un enregistrement plus court."
+            )
+            return
+
+        status = await message.reply_text("⏳ Mémo reçu, transcription en cours…")
+        await message.chat.send_action(ChatAction.TYPING)
+        try:
+            # Dossier temporaire : l'audio est effacé dès la fin du traitement
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / f"memo{suffix}"
+                tg_file = await attachment.get_file()
+                await tg_file.download_to_drive(path)
+                # Whisper bloque le processeur : on le lance dans un thread
+                # pour que le bot reste réactif pendant la transcription.
+                result = await asyncio.to_thread(self.transcriber.transcribe, str(path))
+        except Exception:
+            log.exception("Échec de la transcription")
+            await status.edit_text(
+                "Désolé, je n'ai pas réussi à transcrire ce mémo. Réessayez plus tard."
+            )
+            return
+
+        log.info(
+            "Mémo transcrit : %.0f s d'audio en %.1f s",
+            result.audio_duration,
+            result.processing_time,
+        )
+        await status.delete()
+
+        if not result.text:
+            await message.reply_text("Je n'ai pas entendu de parole dans ce mémo.")
+            return
+
+        header = (
+            f"📝 Transcription ({_format_duration(result.audio_duration)} d'audio, "
+            f"traité en {_format_duration(result.processing_time)}) :"
+        )
+        await message.reply_text(header)
+        for chunk in _split_text(result.text):
+            await message.reply_text(chunk)
+
+
+def run() -> int:
+    logging.basicConfig(
+        format="%(asctime)s %(levelname)s %(name)s : %(message)s", level=logging.INFO
+    )
+    # httpx écrit les adresses appelées, qui contiennent le jeton du bot :
+    # on le fait taire pour ne jamais afficher le jeton dans les logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    config = TelegramConfig()
+    if not config.token:
+        log.error("TELEGRAM_BOT_TOKEN est vide : renseignez-le dans le fichier .env")
+        return 1
+    if not config.allowed_user_ids:
+        log.warning(
+            "TELEGRAM_ALLOWED_USER_IDS est vide : tout le monde sera refusé. "
+            "Écrivez au bot pour connaître votre identifiant."
+        )
+
+    transcriber = Transcriber()
+    log.info(
+        "Modèle %s chargé sur %s en %.1f s",
+        transcriber.config.model,
+        transcriber.config.device,
+        transcriber.load_time,
+    )
+
+    bot = DSTBot(config, transcriber)
+    app = Application.builder().token(config.token).build()
+    app.add_handler(CommandHandler("start", bot.start))
+    app.add_handler(MessageHandler(AUDIO_FILTER, bot.audio))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, bot.text))
+
+    log.info("Bot prêt : en attente de mémos (Ctrl+C pour arrêter)")
+    # Les messages envoyés pendant que le PC était éteint sont traités au démarrage
+    # (Telegram les conserve 24 h).
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())
