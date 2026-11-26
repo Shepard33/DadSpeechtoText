@@ -11,3 +11,5 @@ nvidia-cudnn-cu12==9.5.1.17
 
 # Bot Telegram (connexion sortante uniquement : aucun port à ouvrir)
 python-telegram-bot==22.8
+# Client HTTP (Telegram + appels au LLM local Ollama)
+httpx==0.28.1

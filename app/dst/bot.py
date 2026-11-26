@@ -20,7 +20,8 @@ from telegram.ext import (
     filters,
 )
 
-from .config import TelegramConfig
+from .config import LLMConfig, TelegramConfig
+from .proofreader import Proofreader
 from .transcriber import Transcriber
 
 log = logging.getLogger("dst.bot")
@@ -80,9 +81,21 @@ def _get_attachment(message: Message):
 
 
 class DSTBot:
-    def __init__(self, config: TelegramConfig, transcriber: Transcriber):
+    def __init__(
+        self,
+        config: TelegramConfig,
+        transcriber: Transcriber,
+        proofreader: Proofreader | None = None,
+        show_raw: bool = False,
+    ):
         self.config = config
         self.transcriber = transcriber
+        self.proofreader = proofreader
+        self.show_raw = show_raw
+
+    async def _send_long(self, message: Message, text: str) -> None:
+        for chunk in _split_text(text):
+            await message.reply_text(chunk)
 
     async def _is_allowed(self, update: Update) -> bool:
         user = update.effective_user
@@ -145,19 +158,42 @@ class DSTBot:
             result.audio_duration,
             result.processing_time,
         )
-        await status.delete()
 
         if not result.text:
+            await status.delete()
             await message.reply_text("Je n'ai pas entendu de parole dans ce mémo.")
             return
 
+        # Relecture par le LLM local ; en cas de problème, on envoie le texte brut
+        text, notes, timing = result.text, [], ""
+        if self.proofreader:
+            await status.edit_text("✍️ Relecture du texte…")
+            await message.chat.send_action(ChatAction.TYPING)
+            try:
+                proof = await self.proofreader.proofread(result.text)
+                text, notes = proof.text, proof.notes
+                timing = f", relu en {_format_duration(proof.processing_time)}"
+                log.info("Texte relu en %.1f s", proof.processing_time)
+            except Exception as exc:
+                # Le type d'erreur aide au diagnostic (ex. ReadTimeout = modèle trop lent)
+                log.warning(
+                    "Relecture impossible, envoi du texte brut : %s %s", type(exc).__name__, exc
+                )
+                notes = ["Relecture automatique indisponible : voici le texte brut."]
+        await status.delete()
+
         header = (
-            f"📝 Transcription ({_format_duration(result.audio_duration)} d'audio, "
-            f"traité en {_format_duration(result.processing_time)}) :"
+            f"📝 Mémo de {_format_duration(result.audio_duration)} "
+            f"(transcrit en {_format_duration(result.processing_time)}{timing}) :"
         )
         await message.reply_text(header)
-        for chunk in _split_text(result.text):
-            await message.reply_text(chunk)
+        await self._send_long(message, text)
+
+        if notes:
+            await message.reply_text("📌 À vérifier :\n" + "\n".join(f"• {n}" for n in notes))
+        if self.show_raw and text != result.text:
+            await message.reply_text("🔎 Texte brut de Whisper, avant relecture :")
+            await self._send_long(message, result.text)
 
 
 def run() -> int:
@@ -186,8 +222,21 @@ def run() -> int:
         transcriber.load_time,
     )
 
-    bot = DSTBot(config, transcriber)
-    app = Application.builder().token(config.token).build()
+    llm_config = LLMConfig()
+    proofreader = Proofreader(llm_config) if llm_config.enabled else None
+
+    async def prepare(_: Application) -> None:
+        # Au démarrage : télécharge le modèle de relecture s'il manque
+        if proofreader:
+            try:
+                await proofreader.ensure_model()
+            except Exception as exc:
+                log.error(
+                    "Ollama injoignable (%s) : les textes seront envoyés sans relecture", exc
+                )
+
+    bot = DSTBot(config, transcriber, proofreader, llm_config.show_raw)
+    app = Application.builder().token(config.token).post_init(prepare).build()
     app.add_handler(CommandHandler("start", bot.start))
     app.add_handler(MessageHandler(AUDIO_FILTER, bot.audio))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, bot.text))

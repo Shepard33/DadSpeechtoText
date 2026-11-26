@@ -24,7 +24,7 @@ Ses contraintes :
 1. Mon père envoie son mémo vocal à un **bot Telegram** (ou parle directement dans Telegram).
 2. Sur un PC de la maison, **DST** :
    - transcrit l'audio en local avec **Whisper** ;
-   - remet en forme le texte avec un **LLM local** : ponctuation, accords, noms de lieux signalés s'ils sont douteux ;
+   - fait relire le texte par un **LLM local** (Ollama) : homophones, accords, ponctuation, et une liste de points « à vérifier » ;
    - produit un **résumé** et des **actions** (à venir).
 3. Le résultat revient dans la conversation Telegram quelques secondes plus tard.
 
@@ -38,10 +38,10 @@ flowchart LR
     T -->|"2. le bot récupère le mémo<br/>(connexion sortante, aucun port ouvert)"| B
     subgraph PC["🖥️ PC de la maison – un seul docker compose"]
         B["🤖 Bot DST"] --> C["🎙️ Whisper<br/>faster-whisper, GPU"]
-        C --> D["🧠 LLM local<br/>mise en forme, résumé, actions"]
+        C --> D["🧠 LLM local (Ollama)<br/>relecture, points à vérifier"]
         D --> B
     end
-    B -->|"3. texte + résumé"| T
+    B -->|"3. texte relu"| T
     T -->|"4. réponse dans la conversation"| A
 ```
 
@@ -151,11 +151,46 @@ DST les élimine de deux façons :
 
 ### Noms propres et lieux
 
-Whisper connaît mal les petits villages et les noms de famille (« Haumont-Aubrac » au lieu d'**Aumont-Aubrac**). La variable `WHISPER_HOTWORDS` du fichier `.env` lui donne une liste de mots à privilégier :
+Whisper connaît mal les petits villages et les noms de famille (« Haumont-Aubrac » au lieu d'**Aumont-Aubrac**). La variable `WHISPER_HOTWORDS` du fichier `.env` lui donne une liste de mots à privilégier (la même liste sert au LLM de relecture) :
 
 ```
 WHISPER_HOTWORDS=Le Puy-en-Velay, Aumont-Aubrac, Nasbinals
 ```
+
+### Relecture par un LLM local
+
+Whisper écrit **ce qu'il entend**. Sur les carnets de mon père, ses erreurs typiques sont :
+
+| Whisper a écrit | Mon père a dit | Type d'erreur |
+|---|---|---|
+| la **fin** devient insistante | la **faim** devient insistante | homophone |
+| ni **paix**, ni **roux** | ni **pets**, ni **rots** | homophone |
+| son modèle de société **des armées** sans rival | **désormais** sans rival | homophone |
+| **Arrivé** à Nasbinals | **Arrivés** (ils sont deux) | accord |
+| un **Alligo**, des **tripots** | un **aligot**, des **tripoux** | mots régionaux |
+
+Le texte passe donc par un **LLM local** (par défaut `qwen3:8b` via Ollama, environ 5 Go, qui tient sur la carte graphique à côté de Whisper). Ses consignes sont strictes :
+
+- corriger **la forme** (homophones évidents, accords, ponctuation), **jamais le fond** : ni les faits, ni les chiffres, ni le style télégraphique du carnet ;
+- un mot inhabituel mais plausible **reste tel quel** : il y avait vraiment une barque au milieu d'un dortoir ;
+- en cas de doute, **ne pas corriger mais signaler** : les remarques arrivent dans un message « 📌 À vérifier » ;
+- signaler un passage qui ne semble pas faire partie de la dictée (conversation en arrière-plan).
+
+Deux réglages du fichier `.env` améliorent nettement la relecture :
+- `LLM_CONTEXT` décrit les mémos en une phrase (« carnets d'un pèlerinage à pied, écrits à deux ») : le modèle comprend qu'il faut accorder au pluriel, que « causette » a plus de sens que « Cosette »… ;
+- `WHISPER_HOTWORDS` sert aussi de vocabulaire au LLM, qui reprend l'orthographe exacte des lieux et des noms.
+
+Deux garde-fous techniques :
+- la réponse du modèle est **structurée** (schéma JSON imposé par Ollama) ;
+- si le texte relu est beaucoup plus court ou plus long que l'original (résumé ou invention), il est **rejeté** et le texte brut est envoyé à la place. Même chose si Ollama ne répond pas : le texte de Whisper arrive toujours.
+
+Pour comparer avant/après, `DST_SHOW_RAW=true` envoie aussi le texte brut, et en ligne de commande :
+
+```bash
+docker compose run --rm dst transcribe /audio/mon_memo.m4a --proofread
+```
+
+> Le modèle de langage est téléchargé automatiquement au premier lancement, puis conservé dans un volume Docker. Ollama n'expose **aucun port** : seul DST peut l'appeler, sur le réseau interne de Docker.
 
 ### Bonnes pratiques du dépôt
 
@@ -185,11 +220,13 @@ WHISPER_HOTWORDS=Le Puy-en-Velay, Aumont-Aubrac, Nasbinals
 
 ## Évolutions prévues
 
-- [ ] Bot Telegram : envoi d'un mémo, réception du texte
-- [ ] LLM local : ponctuation, accords, noms de lieux, résumé, actions
+- [x] Bot Telegram : envoi d'un mémo, réception du texte
+- [x] LLM local : homophones, accords, ponctuation, points à vérifier
+- [ ] LLM local : résumé et actions
+- [ ] Installation simplifiée : script de mise en route, autorisation des utilisateurs en un clic
 - [ ] Canal bonus : dossier partagé surveillé (iCloud, Google Drive, Syncthing…), avec retrait automatique des audios
 - [ ] Canal 100 % privé : raccourci iPhone + tunnel chiffré de bout en bout
-- [ ] Recherche dans les anciens mémos (« qu'est-ce que j'avais noté à Nasbinal ? »)
+- [ ] Recherche dans les anciens mémos (« qu'est-ce que j'avais noté à Nasbinals ? »)
 - [ ] Mode homelab : nœud toujours allumé qui réveille le PC GPU à la demande (Wake-on-LAN)
 
 ## Licence
