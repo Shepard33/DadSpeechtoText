@@ -23,8 +23,8 @@ COPY app/ ./
 
 # Utilisateur non-root
 RUN useradd --create-home --uid 1000 dst \
-    && mkdir -p /models /audio \
-    && chown -R dst:dst /models /audio /app
+    && mkdir -p /models /audio /carnets \
+    && chown -R dst:dst /models /audio /carnets /app
 USER dst
 
 ENTRYPOINT ["python", "-m", "dst"]

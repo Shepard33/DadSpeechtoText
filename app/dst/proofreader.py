@@ -37,6 +37,9 @@ Interdits :
 - N'ajoute rien, ne résume rien, ne supprime rien, ne reformule pas.
 - Un mot inhabituel mais plausible reste tel quel : il peut être vrai.
 
+Titre : donne aussi un titre court (moins de 12 mots) qui situe le mémo : \
+la date et le lieu ou le sujet principal s'ils sont mentionnés.
+
 Remarques : signale seulement ce que tu n'as PAS pu corriger avec certitude \
 (mot incompréhensible, nom inconnu), ou un passage qui ne semble pas faire \
 partie de la dictée (conversation en arrière-plan). Ne liste pas tes corrections. \
@@ -54,6 +57,7 @@ EXAMPLE_INPUT = (
     "est coupé, repos"
 )
 EXAMPLE_OUTPUT = {
+    "titre": "Jeudi : arrivée au refuge de Plambelle sous la pluie",
     "texte": (
         "Jeudi. Départ 9h. La faim se fait sentir. Arrivés au refuge de Plambelle "
         "vers midi. Mouillés, gelés. On mange un morceau de comté. Le gardien nous "
@@ -67,10 +71,11 @@ EXAMPLE_CONTEXT = "(Pour cet exemple : deux randonneurs.)"
 RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
+        "titre": {"type": "string"},
         "texte": {"type": "string"},
         "remarques": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["texte", "remarques"],
+    "required": ["titre", "texte", "remarques"],
 }
 
 # Garde-fou : un texte relu beaucoup plus court ou plus long que l'original
@@ -84,6 +89,7 @@ class Proofreading:
     text: str
     notes: list[str] = field(default_factory=list)
     processing_time: float = 0.0
+    title: str = ""
 
 
 class ProofreaderError(Exception):
@@ -185,6 +191,7 @@ class Proofreader:
             data = json.loads(body["message"]["content"])
             text = data["texte"].strip()
             notes = [n.strip() for n in data.get("remarques", []) if n.strip()]
+            title = str(data.get("titre", "")).strip().replace("\n", " ")
         except (KeyError, TypeError, ValueError) as exc:
             raise ProofreaderError("réponse du modèle illisible") from exc
 
@@ -192,4 +199,4 @@ class Proofreader:
         if not MIN_LENGTH_RATIO <= ratio <= MAX_LENGTH_RATIO:
             raise ProofreaderError(f"longueur suspecte du texte relu (x{ratio:.2f})")
 
-        return Proofreading(text, notes, time.perf_counter() - start)
+        return Proofreading(text, notes, time.perf_counter() - start, title)

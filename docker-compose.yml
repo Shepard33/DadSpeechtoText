@@ -8,6 +8,7 @@ x-dst-common: &dst-common
   volumes:
     - models:/models        # cache des modèles Whisper (téléchargés une seule fois)
     - ./audio:/audio        # dossier des mémos à transcrire
+    - ./carnets:/carnets    # archive des mémos transcrits (un fichier texte par mémo)
 
 # Réglages communs du LLM local (Ollama)
 x-ollama-common: &ollama-common

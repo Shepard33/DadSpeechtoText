@@ -25,7 +25,8 @@ Ses contraintes :
 2. Sur un PC de la maison, **DST** :
    - transcrit l'audio en local avec **Whisper** ;
    - fait relire le texte par un **LLM local** (Ollama) : homophones, accords, ponctuation, et une liste de points « à vérifier » ;
-   - produit un **résumé** et des **actions** (à venir).
+   - **archive** chaque mémo dans un dossier du PC, comme un carnet ;
+   - répond aux **questions écrites** sur les carnets (« Où avons-nous mangé l'aligot ? ») : un **agent** cherche lui-même dans les mémos avant de répondre.
 3. Le résultat revient dans la conversation Telegram quelques secondes plus tard.
 
 **Toute l'IA tourne en local.** Telegram ne sert que de canal de transport (voir [Confidentialité](#confidentialité)).
@@ -39,7 +40,10 @@ flowchart LR
     subgraph PC["🖥️ PC de la maison – un seul docker compose"]
         B["🤖 Bot DST"] --> C["🎙️ Whisper<br/>faster-whisper, GPU"]
         C --> D["🧠 LLM local (Ollama)<br/>relecture, points à vérifier"]
+        D --> K[("📚 Carnets<br/>un fichier par mémo")]
         D --> B
+        Q["🤖 Agent<br/>outils : chercher, lire, lister"] <--> K
+        B <-->|"question écrite"| Q
     end
     B -->|"3. texte relu"| T
     T -->|"4. réponse dans la conversation"| A
@@ -67,7 +71,7 @@ Le PC n'a besoin d'**aucun port ouvert** ni d'aucun nom de domaine : c'est lui q
 
 ### 2. Installer et lancer DST
 
-> 💡 Sous Windows et macOS, **lancer Docker Desktop d'abord** et attendre « Engine running » : sans lui, aucune commande `docker` ne fonctionne.
+> 💡 Sous Windows et macOS, **lancer Docker Desktop d'abord** et attendre « Engine running » : sans lui, aucune commande `docker` ne fonctionne. Pour un bot toujours disponible : *Settings → General → Start Docker Desktop when you sign in to your computer*. Le bot redémarre alors tout seul à chaque allumage du PC.
 
 ```bash
 git clone https://github.com/Shepard33/DadSpeechToText.git
@@ -149,6 +153,24 @@ DST les élimine de deux façons :
 - un filtre de détection de la voix (VAD) qui ignore les silences ;
 - une liste de formules parasites connues, supprimées du texte.
 
+### Un agent qui connaît les carnets
+
+Chaque mémo transcrit est rangé dans le dossier `carnets/` du PC : un fichier texte par mémo, avec un titre trouvé par le LLM (« Mercredi 21 août : le grand départ »). On peut l'ouvrir avec le Bloc-notes, le sauvegarder, l'imprimer.
+
+Quand mon père **écrit une question** au bot, ce n'est plus une simple transcription : un **agent** prend le relais. Le LLM local reçoit la question et trois **outils** :
+
+| Outil | Rôle |
+|---|---|
+| `search_memos` | chercher des mots-clés dans tous les mémos (sans tenir compte des accents) |
+| `read_memo` | lire un mémo en entier |
+| `list_memos` | lister les mémos avec leur titre |
+
+Le modèle **décide seul** quels outils appeler et dans quel ordre. Par exemple, pour « Où avons-nous mangé l'aligot ? », il cherche « aligot », lit le mémo trouvé, puis répond en citant le jour du carnet. S'il ne trouve rien, il essaie d'autres mots-clés ou le dit simplement : **il ne répond qu'à partir des mémos**, sans rien inventer.
+
+Avec `DST_SHOW_STEPS=true`, le bot affiche aussi les étapes de l'agent (« 🔎 recherche « aligot » », « 📖 lecture du mémo… ») : pratique pour comprendre ce qu'il fait.
+
+Tout se passe sur le PC : les outils lisent des fichiers locaux, le modèle tourne dans Ollama, rien ne part sur Internet.
+
 ### Noms propres et lieux
 
 Whisper connaît mal les petits villages et les noms de famille (« Haumont-Aubrac » au lieu d'**Aumont-Aubrac**). La variable `WHISPER_HOTWORDS` du fichier `.env` lui donne une liste de mots à privilégier (la même liste sert au LLM de relecture) :
@@ -207,7 +229,7 @@ docker compose run --rm dst transcribe /audio/mon_memo.m4a --proofread
 - Le bot ne répond qu'aux comptes Telegram autorisés dans `.env`.
 - Les mémos reçus par le bot sont écrits dans un dossier temporaire et **effacés dès la fin de la transcription** ; le texte des mémos n'apparaît pas dans les logs.
 - Le jeton du bot n'apparaît jamais dans les logs.
-- Aucun mémo n'est publié dans ce dépôt (le dossier `audio/` est ignoré par git).
+- Aucun mémo n'est publié dans ce dépôt : les dossiers `audio/` et `carnets/` sont ignorés par git.
 
 ## Matériel utilisé
 
@@ -222,11 +244,10 @@ docker compose run --rm dst transcribe /audio/mon_memo.m4a --proofread
 
 - [x] Bot Telegram : envoi d'un mémo, réception du texte
 - [x] LLM local : homophones, accords, ponctuation, points à vérifier
-- [ ] LLM local : résumé et actions
+- [x] Agent local : archive des mémos et questions sur les carnets
 - [ ] Installation simplifiée : script de mise en route, autorisation des utilisateurs en un clic
 - [ ] Canal bonus : dossier partagé surveillé (iCloud, Google Drive, Syncthing…), avec retrait automatique des audios
 - [ ] Canal 100 % privé : raccourci iPhone + tunnel chiffré de bout en bout
-- [ ] Recherche dans les anciens mémos (« qu'est-ce que j'avais noté à Nasbinals ? »)
 - [ ] Mode homelab : nœud toujours allumé qui réveille le PC GPU à la demande (Wake-on-LAN)
 
 ## Licence

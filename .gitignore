@@ -17,3 +17,7 @@ __pycache__/
 # Divers
 .DS_Store
 Thumbs.db
+
+# Carnets archivés : données personnelles, jamais publiées
+carnets/*
+!carnets/.gitkeep

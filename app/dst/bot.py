@@ -20,7 +20,9 @@ from telegram.ext import (
     filters,
 )
 
-from .config import LLMConfig, TelegramConfig
+from .agent import CarnetAgent
+from .archive import Archive
+from .config import AgentConfig, LLMConfig, TelegramConfig
 from .proofreader import Proofreader
 from .transcriber import Transcriber
 
@@ -47,7 +49,9 @@ WELCOME = (
     "Bonjour ! Je suis DST, je transforme vos mémos vocaux en texte.\n\n"
     "Depuis l'app Dictaphone de l'iPhone : touchez un enregistrement, "
     "puis « … » → Partager → Telegram → choisissez-moi.\n"
-    "Vous pouvez aussi m'envoyer directement un message vocal."
+    "Vous pouvez aussi m'envoyer directement un message vocal.\n\n"
+    "Je garde vos mémos : posez-moi ensuite vos questions par écrit, par exemple "
+    "« Où avons-nous mangé l'aligot ? »"
 )
 
 
@@ -87,11 +91,17 @@ class DSTBot:
         transcriber: Transcriber,
         proofreader: Proofreader | None = None,
         show_raw: bool = False,
+        archive: Archive | None = None,
+        agent: CarnetAgent | None = None,
+        show_steps: bool = False,
     ):
         self.config = config
         self.transcriber = transcriber
         self.proofreader = proofreader
         self.show_raw = show_raw
+        self.archive = archive
+        self.agent = agent
+        self.show_steps = show_steps
 
     async def _send_long(self, message: Message, text: str) -> None:
         for chunk in _split_text(text):
@@ -117,10 +127,34 @@ class DSTBot:
             await update.effective_message.reply_text(WELCOME)
 
     async def text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        if await self._is_allowed(update):
-            await update.effective_message.reply_text(
-                "Envoyez-moi un mémo vocal et je vous renvoie le texte."
-            )
+        if not await self._is_allowed(update):
+            return
+        message = update.effective_message
+        if not self.agent:
+            await message.reply_text("Envoyez-moi un mémo vocal et je vous renvoie le texte.")
+            return
+
+        # Une question écrite : l'agent cherche la réponse dans les carnets
+        status = await message.reply_text("🔎 Je cherche dans les carnets…")
+        await message.chat.send_action(ChatAction.TYPING)
+        try:
+            answer = await self.agent.ask(message.text)
+        except Exception as exc:
+            log.warning("Échec de l'agent : %s %s", type(exc).__name__, exc)
+            await status.edit_text("Désolé, je n'arrive pas à consulter les carnets pour l'instant.")
+            return
+
+        # Dans les logs : le nombre d'étapes, pas le contenu de la question
+        log.info(
+            "Question traitée en %.1f s, %d appel(s) d'outils",
+            answer.processing_time,
+            len(answer.steps),
+        )
+        if self.show_steps and answer.steps:
+            await status.edit_text("Étapes de l'agent :\n" + "\n".join(answer.steps))
+        else:
+            await status.delete()
+        await self._send_long(message, answer.text or "Je n'ai pas trouvé de réponse.")
 
     async def audio(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._is_allowed(update):
@@ -165,13 +199,13 @@ class DSTBot:
             return
 
         # Relecture par le LLM local ; en cas de problème, on envoie le texte brut
-        text, notes, timing = result.text, [], ""
+        text, notes, timing, title = result.text, [], "", ""
         if self.proofreader:
             await status.edit_text("✍️ Relecture du texte…")
             await message.chat.send_action(ChatAction.TYPING)
             try:
                 proof = await self.proofreader.proofread(result.text)
-                text, notes = proof.text, proof.notes
+                text, notes, title = proof.text, proof.notes, proof.title
                 timing = f", relu en {_format_duration(proof.processing_time)}"
                 log.info("Texte relu en %.1f s", proof.processing_time)
             except Exception as exc:
@@ -182,8 +216,16 @@ class DSTBot:
                 notes = ["Relecture automatique indisponible : voici le texte brut."]
         await status.delete()
 
+        # Archivage : le mémo rejoint les carnets, où l'agent pourra chercher
+        if self.archive:
+            try:
+                self.archive.save(text, result.text, title or text[:60], result.audio_duration)
+            except OSError:
+                log.exception("Impossible d'archiver le mémo")
+
         header = (
-            f"📝 Mémo de {_format_duration(result.audio_duration)} "
+            (f"📝 « {title} »\n" if title else "📝 ")
+            + f"Mémo de {_format_duration(result.audio_duration)} "
             f"(transcrit en {_format_duration(result.processing_time)}{timing}) :"
         )
         await message.reply_text(header)
@@ -235,7 +277,20 @@ def run() -> int:
                     "Ollama injoignable (%s) : les textes seront envoyés sans relecture", exc
                 )
 
-    bot = DSTBot(config, transcriber, proofreader, llm_config.show_raw)
+    agent_config = AgentConfig()
+    archive = Archive(agent_config.archive_dir)
+    log.info("Carnets : %d mémo(s) archivé(s)", len(archive.all()))
+    agent = CarnetAgent(archive, llm_config) if agent_config.enabled and proofreader else None
+
+    bot = DSTBot(
+        config,
+        transcriber,
+        proofreader,
+        llm_config.show_raw,
+        archive,
+        agent,
+        agent_config.show_steps,
+    )
     app = Application.builder().token(config.token).post_init(prepare).build()
     app.add_handler(CommandHandler("start", bot.start))
     app.add_handler(MessageHandler(AUDIO_FILTER, bot.audio))

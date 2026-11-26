@@ -41,3 +41,13 @@ class LLMConfig:
     num_ctx: int = int(os.getenv("LLM_NUM_CTX", "8192"))
     # Envoyer aussi le texte brut de Whisper (utile pour comparer avant/après)
     show_raw: bool = os.getenv("DST_SHOW_RAW", "false").lower() in ("1", "true", "yes", "oui")
+
+
+@dataclass(frozen=True)
+class AgentConfig:
+    # Dossier où chaque mémo est archivé (un fichier texte par mémo)
+    archive_dir: str = os.getenv("ARCHIVE_DIR", "/carnets")
+    # true : répond aux questions écrites en cherchant dans les mémos archivés
+    enabled: bool = os.getenv("AGENT_ENABLED", "true").lower() in ("1", "true", "yes", "oui")
+    # true : affiche dans Telegram les étapes de l'agent (pratique pour une démo)
+    show_steps: bool = os.getenv("DST_SHOW_STEPS", "false").lower() in ("1", "true", "yes", "oui")
