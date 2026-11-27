@@ -141,6 +141,34 @@ class Proofreader:
             options["num_predict"] = 3000
         return options
 
+    async def warm_up(self) -> None:
+        """Charge le modèle en mémoire dès le démarrage, puis vérifie qu'il est sur le GPU.
+
+        Si Ollama démarre avant que Docker ait accès à la carte graphique (au
+        démarrage du PC, par exemple), il se rabat sur le processeur : la
+        relecture devient 20 fois plus lente. On le détecte et on le dit.
+        """
+        await self.client.post(
+            "/api/generate",
+            json={"model": self.config.model, "prompt": "", "keep_alive": "30m"},
+        )
+        response = await self.client.get("/api/ps")
+        for model in response.json().get("models", []):
+            if model.get("name") != self.config.model and model.get("model") != self.config.model:
+                continue
+            size, vram = model.get("size", 0), model.get("size_vram", 0)
+            if size and vram >= size:
+                log.info("Modèle %s chargé à 100 %% sur le GPU", self.config.model)
+            else:
+                percent = int(vram * 100 / size) if size else 0
+                log.warning(
+                    "ATTENTION : modèle %s chargé à seulement %d %% sur le GPU "
+                    "(relecture très lente). Si la carte graphique a assez de mémoire "
+                    "libre, relancez Ollama : docker compose restart ollama",
+                    self.config.model,
+                    percent,
+                )
+
     async def proofread(self, raw_text: str) -> Proofreading:
         start = time.perf_counter()
         system = SYSTEM_PROMPT

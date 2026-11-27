@@ -272,6 +272,7 @@ def run() -> int:
         if proofreader:
             try:
                 await proofreader.ensure_model()
+                await proofreader.warm_up()
             except Exception as exc:
                 log.error(
                     "Ollama injoignable (%s) : les textes seront envoyés sans relecture", exc

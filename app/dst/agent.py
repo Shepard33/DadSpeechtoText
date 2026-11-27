@@ -25,7 +25,8 @@ MAX_FULL_RESULTS = 3
 
 SYSTEM_PROMPT = """\
 Tu es DST, l'assistant des carnets de voyage d'une personne âgée. \
-Ses carnets sont des mémos vocaux transcrits, que tu peux consulter avec tes outils.
+Ses carnets sont des mémos vocaux transcrits, que tu peux consulter avec tes outils. \
+Tu ne connais RIEN de ces carnets sans tes outils : cherche TOUJOURS avant de répondre.
 
 Pour répondre :
 1. Cherche dans les mémos (search_memos) avec UN ou DEUX mots-clés, \
@@ -175,6 +176,19 @@ class CarnetAgent:
             messages.append(message)
 
             calls = message.get("tool_calls") or []
+            if not calls and not steps:
+                # Garde-fou : un petit modèle « oublie » parfois ses outils et répond
+                # de mémoire. Interdit : on le relance pour qu'il cherche d'abord.
+                log.info("Réponse sans recherche : l'agent est relancé")
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "Tu n'as pas encore cherché dans les mémos. "
+                        "Utilise d'abord tes outils (search_memos, ou list_memos "
+                        "puis read_memo) avant de répondre.",
+                    }
+                )
+                continue
             if not calls:
                 # Plus d'outil demandé : le modèle a rédigé sa réponse finale
                 answer = message.get("content", "").strip()
