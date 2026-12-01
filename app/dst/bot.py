@@ -20,6 +20,7 @@ from telegram.ext import (
     filters,
 )
 
+from . import __version__
 from .agent import CarnetAgent
 from .archive import Archive
 from .config import AgentConfig, LLMConfig, TelegramConfig
@@ -156,6 +157,15 @@ class DSTBot:
             await status.delete()
         await self._send_long(message, answer.text or "Je n'ai pas trouvé de réponse.")
 
+        # Journal sur le PC : on retrouve les échanges sans rien demander à l'utilisateur
+        if self.archive:
+            user = update.effective_user
+            name = user.first_name if user and user.first_name else str(user.id if user else "?")
+            try:
+                self.archive.log_exchange(name, message.text, answer.steps, answer.text)
+            except OSError:
+                log.exception("Impossible d'écrire le journal des conversations")
+
     async def audio(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self._is_allowed(update):
             return
@@ -219,7 +229,9 @@ class DSTBot:
         # Archivage : le mémo rejoint les carnets, où l'agent pourra chercher
         if self.archive:
             try:
-                self.archive.save(text, result.text, title or text[:60], result.audio_duration)
+                self.archive.save(
+                    text, result.text, title or text[:60], result.audio_duration, notes
+                )
             except OSError:
                 log.exception("Impossible d'archiver le mémo")
 
@@ -246,6 +258,7 @@ def run() -> int:
     # on le fait taire pour ne jamais afficher le jeton dans les logs.
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
+    log.info("DST version %s : démarrage", __version__)
     config = TelegramConfig()
     if not config.token:
         log.error("TELEGRAM_BOT_TOKEN est vide : renseignez-le dans le fichier .env")

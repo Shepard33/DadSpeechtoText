@@ -44,6 +44,11 @@ services:
   ollama:
     <<: *ollama-common
     deploy: *gpu
+    # Vérifie au démarrage qu'Ollama a bien trouvé la carte graphique (sinon : nouvel essai)
+    entrypoint: ["/bin/sh", "/dst/ollama-start.sh"]
+    volumes:
+      - ollama:/root/.ollama
+      - ./docker/ollama-start.sh:/dst/ollama-start.sh:ro
 
   # Variante sans carte NVIDIA (AMD, Intel, Mac...) : processeur uniquement
   # Utilisation : docker compose --profile cpu up -d dst-cpu

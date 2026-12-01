@@ -33,7 +33,8 @@ Pour répondre :
 choisis parmi les mots que l'auteur a pu employer dans son carnet, \
 pas forcément ceux de la question. Les carnets sont écrits en style télégraphique : \
 pour « dormir », cherche plutôt « gîte », « lit » ou « dortoir » ; \
-pour « manger », plutôt « repas », « resto » ou le nom d'un plat.
+pour « manger », plutôt « repas », « resto » ou le nom d'un plat. \
+Pour les distances, cherche « km » et aussi « kilomètres ».
 2. Si la recherche ne donne rien, essaie d'autres mots-clés, puis lis les \
 mémos un par un (list_memos, puis read_memo).
 3. Lis attentivement le texte trouvé : distingue une halte ou un abri d'un \
@@ -106,18 +107,26 @@ class CarnetAgent:
     # --- Outils mis à disposition du modèle ---
 
     def _search_memos(self, query: str = "") -> str:
-        results = self.archive.search(query, limit=MAX_FULL_RESULTS)
+        results = self.archive.search(query)
         if not results:
             # Rien trouvé : on donne la liste, pour que le modèle lise les mémos
             return (
                 f"Aucun mémo ne contient « {query} ». Essaie d'autres mots-clés, "
                 "ou lis les mémos de cette liste :\n" + self._list_memos()
             )
-        # Texte complet (et pas de simples extraits) : le modèle ne doit pas
-        # répondre à partir d'un morceau de phrase sorti de son contexte.
-        return "\n\n".join(
-            f"=== Mémo id={memo.id} | {memo.title} ===\n{memo.text}" for memo, _ in results
-        )
+        # D'abord la liste COMPLÈTE des mémos trouvés (pour « quels carnets parlent de… »)
+        lines = [f"{len(results)} mémo(s) contiennent « {query} » :"]
+        lines += [f"- id={memo.id} | {memo.title}" for memo, _ in results]
+        # Puis le texte complet des premiers : le modèle ne doit pas répondre
+        # à partir d'un morceau de phrase sorti de son contexte.
+        lines.append("")
+        lines += [
+            f"=== Mémo id={memo.id} | {memo.title} ===\n{memo.text}\n"
+            for memo, _ in results[:MAX_FULL_RESULTS]
+        ]
+        if len(results) > MAX_FULL_RESULTS:
+            lines.append("(Pour les autres mémos de la liste, utilise read_memo.)")
+        return "\n".join(lines)
 
     def _read_memo(self, memo_id: str = "") -> str:
         memo = self.archive.read(memo_id)

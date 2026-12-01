@@ -169,6 +169,8 @@ Le modèle **décide seul** quels outils appeler et dans quel ordre. Par exemple
 
 Avec `DST_SHOW_STEPS=true`, le bot affiche aussi les étapes de l'agent (« 🔎 recherche « aligot » », « 📖 lecture du mémo… ») : pratique pour comprendre ce qu'il fait.
 
+Chaque échange est aussi noté dans un **journal** sur le PC (`carnets/conversations/`, un fichier par jour : question, étapes, réponse). On peut ainsi vérifier les réponses de l'agent sans rien demander à l'utilisateur.
+
 Tout se passe sur le PC : les outils lisent des fichiers locaux, le modèle tourne dans Ollama, rien ne part sur Internet.
 
 ### Noms propres et lieux
@@ -201,6 +203,8 @@ Le texte passe donc par un **LLM local** (par défaut `qwen3:8b` via Ollama, env
 Deux réglages du fichier `.env` améliorent nettement la relecture :
 - `LLM_CONTEXT` décrit les mémos en une phrase (« carnets d'un pèlerinage à pied, écrits à deux ») : le modèle comprend qu'il faut accorder au pluriel, que « causette » a plus de sens que « Cosette »… ;
 - `WHISPER_HOTWORDS` sert aussi de vocabulaire au LLM, qui reprend l'orthographe exacte des lieux et des noms.
+
+> 🖥️ Au démarrage du PC, Docker peut lancer Ollama avant que la carte graphique soit prête : Ollama tournerait alors sur le processeur, 20 fois plus lentement. Le petit script `docker/ollama-start.sh` vérifie ce qu'Ollama a détecté et le relance si besoin. DST vérifie aussi, au démarrage, que le modèle est chargé à 100 % sur la carte.
 
 Deux garde-fous techniques :
 - la réponse du modèle est **structurée** (schéma JSON imposé par Ollama) ;

@@ -9,7 +9,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+# Petits mots trop fréquents pour servir à une recherche
+STOP_WORDS = {
+    "le", "la", "les", "un", "une", "des", "de", "du", "au", "aux", "et", "ou",
+    "en", "on", "a", "il", "ils", "nous", "vous", "je", "ce", "ces", "qui", "que",
+    "quoi", "est", "sont", "pour", "par", "sur", "dans", "avec", "pas", "ne", "se",
+    "sa", "son", "ses", "mon", "ma", "mes", "y", "l", "d", "qu", "s",
+}
+
 RAW_MARKER = "\n\n---\nTexte brut de Whisper (avant relecture) :\n\n"
+NOTES_MARKER = "\n\n---\nPoints à vérifier (relecture) :\n\n"
 
 
 @dataclass
@@ -38,7 +47,14 @@ class Archive:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def save(self, text: str, raw_text: str, title: str, audio_duration: float) -> str:
+    def save(
+        self,
+        text: str,
+        raw_text: str,
+        title: str,
+        audio_duration: float,
+        notes: list[str] | None = None,
+    ) -> str:
         now = datetime.now()
         memo_id = now.strftime("%Y-%m-%d_%H%M%S")
         body = (
@@ -51,6 +67,8 @@ class Archive:
         )
         if raw_text and raw_text != text:
             body += RAW_MARKER + raw_text + "\n"
+        if notes:
+            body += NOTES_MARKER + "\n".join(f"- {n}" for n in notes) + "\n"
         (self.root / f"{memo_id}.md").write_text(body, encoding="utf-8")
         return memo_id
 
@@ -62,8 +80,22 @@ class Archive:
             for line in header.splitlines():
                 key, _, value = line.partition(":")
                 meta[key.strip()] = value.strip()
-        text = text.split(RAW_MARKER.strip(), 1)[0].strip().removesuffix("---").strip()
+        for marker in (RAW_MARKER, NOTES_MARKER):
+            text = text.split(marker.strip(), 1)[0]
+        text = text.strip().removesuffix("---").strip()
         return Memo(path.stem, meta.get("titre", ""), meta.get("recu_le", ""), text)
+
+    def log_exchange(self, user: str, question: str, steps: list[str], answer: str) -> None:
+        """Journal des questions posées à l'agent : un fichier par jour, sur le PC."""
+        folder = self.root / "conversations"
+        folder.mkdir(exist_ok=True)
+        now = datetime.now()
+        entry = f"## {now:%H:%M} — {user}\n\n**Question :** {question}\n\n"
+        if steps:
+            entry += "**Étapes de l'agent :**\n" + "\n".join(f"- {s}" for s in steps) + "\n\n"
+        entry += f"**Réponse :** {answer}\n\n"
+        with (folder / f"{now:%Y-%m-%d}.md").open("a", encoding="utf-8") as journal:
+            journal.write(entry)
 
     def all(self) -> list[Memo]:
         return [self._load(p) for p in sorted(self.root.glob("*.md"))]
@@ -72,9 +104,11 @@ class Archive:
         path = self.root / f"{Path(memo_id).stem}.md"  # Path().stem : pas de ../
         return self._load(path) if path.is_file() else None
 
-    def search(self, query: str, limit: int = 5) -> list[tuple[Memo, list[str]]]:
+    def search(self, query: str, limit: int | None = None) -> list[tuple[Memo, list[str]]]:
         """Recherche par mots-clés, sans tenir compte des accents ni des majuscules."""
-        words = [w for w in _normalize(query).split() if len(w) >= 3]
+        words = [w for w in _normalize(query).split() if len(w) >= 2 and w not in STOP_WORDS]
+        # Pluriels : « kms » trouve « km », « lentilles » trouve « lentille »
+        words = [w[:-1] if len(w) > 2 and w.endswith("s") else w for w in words]
         results = []
         for memo in self.all():
             normalized = _normalize(memo.title + " " + memo.text)

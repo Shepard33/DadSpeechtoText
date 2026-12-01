@@ -21,3 +21,7 @@ Thumbs.db
 # Carnets archivés : données personnelles, jamais publiées
 carnets/*
 !carnets/.gitkeep
+
+# Textes de référence du banc d'essai : mémos personnels, jamais publiés
+tests/reference/*
+!tests/reference/.gitkeep
