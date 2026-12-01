@@ -20,8 +20,31 @@ log = logging.getLogger("dst.agent")
 
 # Nombre maximum d'allers-retours entre le modèle et les outils
 MAX_STEPS = 6
-# Nombre de mémos renvoyés en entier par une recherche (limite la mémoire utilisée)
-MAX_FULL_RESULTS = 3
+# Nombre maximum de mémos examinés un par un (examine_memos)
+MAX_EXAMINED = 20
+
+EXAMINE_PROMPT = """\
+Tu lis UN SEUL mémo d'un carnet de voyage. Réponds à la question uniquement \
+d'après CE mémo. Si le mémo n'en parle pas, « pertinent » vaut false. \
+Sinon, « pertinent » vaut true et « resume » est une phrase courte qui rapporte \
+ce que dit le mémo à ce sujet, avec ses propres mots, sans rien ajouter ni deviner.
+"""
+
+EXAMINE_SCHEMA = {
+    "type": "object",
+    "properties": {"pertinent": {"type": "boolean"}, "resume": {"type": "string"}},
+    "required": ["pertinent", "resume"],
+}
+
+# Indices d'une question qui porte sur plusieurs jours : on oriente vers examine_memos
+WIDE_QUESTION_HINTS = (
+    "tous les", "toutes les", "chaque", "combien de fois", "quels jours",
+    "quel jour", "quelles", "quels", "où ", "ou avons", "liste",
+)
+
+# Taille maximale (en caractères) des mémos renvoyés en entier par une recherche.
+# Environ 3 500 jetons : de quoi lire tous les mémos concernés sans saturer le modèle.
+MAX_RESULT_CHARS = 14000
 
 SYSTEM_PROMPT = """\
 Tu es DST, l'assistant des carnets de voyage d'une personne âgée. \
@@ -36,13 +59,21 @@ pour « dormir », cherche plutôt « gîte », « lit » ou « dortoir » ; \
 pour « manger », plutôt « repas », « resto » ou le nom d'un plat. \
 Pour les distances, cherche « km » et aussi « kilomètres ».
 2. Si la recherche ne donne rien, essaie d'autres mots-clés, puis lis les \
-mémos un par un (list_memos, puis read_memo).
-3. Lis attentivement le texte trouvé : distingue une halte ou un abri d'un \
-moment de la nuit, une étape d'une destination finale.
-4. Réponds en français, simplement et brièvement, comme à un proche. \
-Appuie-toi UNIQUEMENT sur ce que disent les mémos : n'invente rien. \
-Si l'information n'y est pas, dis-le gentiment.
-5. Quand c'est utile, précise de quel jour du carnet vient l'information.
+mémos un par un (list_memos, puis read_memo). \
+Les mémos portent souvent un nom choisi par l'auteur (« Année II jour 3… ») : \
+pour une question sur un jour ou une année précise, commence par list_memos \
+pour trouver le bon mémo, puis lis-le avec read_memo.
+3. Lis attentivement CHAQUE mémo trouvé : distingue une halte ou un abri d'un \
+moment de la nuit, le repas de midi de celui du soir, une étape d'une destination finale.
+4. Pour une question qui porte sur plusieurs jours (« tous les jours », « chaque fois », \
+« combien de fois », « où… », « quels jours »), utilise examine_memos : il pose \
+la question à chaque mémo séparément et te renvoie ce que dit chacun. \
+Puis donne la réponse jour par jour, d'après cette liste.
+5. Réponds en français, simplement, comme à un proche. \
+Appuie-toi UNIQUEMENT sur ce que disent les mémos. N'invente rien, ne devine rien : \
+pas de « probablement », pas de « sans doute ». Si un détail n'est pas écrit, \
+ne le donne pas. Si l'information n'y est pas, dis-le simplement.
+6. Indique de quel mémo (jour, date) vient chaque information.
 {context}
 Date d'aujourd'hui : {today}.
 """
@@ -63,6 +94,27 @@ TOOLS = [
                     }
                 },
                 "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "examine_memos",
+            "description": "Pose une question à chaque mémo séparément (un par un) et "
+            "renvoie ce que dit chaque mémo concerné. À utiliser pour les questions "
+            "qui portent sur plusieurs jours.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "La question à poser"},
+                    "query": {
+                        "type": "string",
+                        "description": "Mots-clés pour choisir les mémos à examiner "
+                        "(vide = tous les mémos)",
+                    },
+                },
+                "required": ["question"],
             },
         },
     },
@@ -117,30 +169,89 @@ class CarnetAgent:
         # D'abord la liste COMPLÈTE des mémos trouvés (pour « quels carnets parlent de… »)
         lines = [f"{len(results)} mémo(s) contiennent « {query} » :"]
         lines += [f"- id={memo.id} | {memo.title}" for memo, _ in results]
-        # Puis le texte complet des premiers : le modèle ne doit pas répondre
-        # à partir d'un morceau de phrase sorti de son contexte.
         lines.append("")
-        lines += [
-            f"=== Mémo id={memo.id} | {memo.title} ===\n{memo.text}\n"
-            for memo, _ in results[:MAX_FULL_RESULTS]
-        ]
-        if len(results) > MAX_FULL_RESULTS:
-            lines.append("(Pour les autres mémos de la liste, utilise read_memo.)")
+        # Puis le texte complet du plus grand nombre possible de ces mémos :
+        # le modèle ne doit jamais répondre à partir d'un morceau sorti de son contexte.
+        budget, shown = MAX_RESULT_CHARS, 0
+        for memo, _ in results:
+            block = f"=== Mémo id={memo.id} | {memo.title} ===\n{memo.text}\n"
+            if len(block) > budget and shown:
+                break
+            lines.append(block)
+            budget -= len(block)
+            shown += 1
+        if shown < len(results):
+            lines.append(
+                f"({len(results) - shown} autre(s) mémo(s) de la liste à lire avec read_memo.)"
+            )
         return "\n".join(lines)
 
     def _read_memo(self, memo_id: str = "") -> str:
         memo = self.archive.read(memo_id)
         if memo is None:
             return f"Aucun mémo avec l'identifiant « {memo_id} »."
-        return f"Titre : {memo.title}\nReçu le : {memo.received_at}\n\n{memo.text}"
+        summary = f"Résumé : {memo.summary}\n" if memo.summary else ""
+        return f"Titre : {memo.title}\n{summary}\n{memo.text}"
 
     def _list_memos(self) -> str:
         memos = self.archive.all()
         if not memos:
             return "Les carnets sont vides pour l'instant."
-        return "\n".join(f"- id={m.id} | {m.title} | reçu le {m.received_at}" for m in memos)
+        return "\n".join(
+            f"- id={m.id} | {m.title}" + (f" ({m.summary})" if m.summary else "")
+            for m in memos
+        )
 
-    def _run_tool(self, name: str, args: dict) -> str:
+    async def _examine_memos(self, question: str = "", query: str = "") -> str:
+        """Examen un par un : un petit modèle se perd dans dix mémos lus d'un coup,
+        mais répond bien à une question précise sur un seul mémo à la fois."""
+        memos = [m for m, _ in self.archive.search(query)] if query.strip() else []
+        if not memos:
+            memos = self.archive.all()
+        # Ordre des carnets (et non ordre de pertinence) : la réponse suit les jours
+        memos = sorted(memos, key=lambda m: m.id)[:MAX_EXAMINED]
+        if not memos:
+            return "Les carnets sont vides pour l'instant."
+
+        found = []
+        for memo in memos:
+            response = await self.client.post(
+                "/api/chat",
+                json={
+                    "model": self.config.model,
+                    "messages": [
+                        {"role": "system", "content": EXAMINE_PROMPT},
+                        {
+                            "role": "user",
+                            "content": f"Mémo « {memo.title} » :\n{memo.text}\n\n"
+                            f"Question : {question}",
+                        },
+                    ],
+                    "format": EXAMINE_SCHEMA,
+                    "think": False,
+                    "stream": False,
+                    "options": {"temperature": 0, "num_ctx": self.config.num_ctx},
+                    "keep_alive": "30m",
+                },
+            )
+            try:
+                data = json.loads(response.json()["message"]["content"])
+            except (KeyError, ValueError):
+                continue
+            if data.get("pertinent") and str(data.get("resume", "")).strip():
+                found.append(f"- {memo.title} : {data['resume'].strip()}")
+
+        header = f"{len(memos)} mémo(s) examiné(s) un par un, {len(found)} concerné(s)."
+        if not found:
+            return header + " Aucun ne parle de ce sujet."
+        return header + "\n" + "\n".join(found)
+
+    async def _run_tool(self, name: str, args: dict) -> str:
+        if name == "examine_memos":
+            try:
+                return await self._examine_memos(**args)
+            except TypeError:
+                return f"Paramètres invalides pour {name} : {args}"
         tools = {
             "search_memos": self._search_memos,
             "read_memo": self._read_memo,
@@ -165,6 +276,11 @@ class CarnetAgent:
             },
             {"role": "user", "content": question},
         ]
+        if any(hint in f" {question.lower()} " for hint in WIDE_QUESTION_HINTS):
+            # Question sur plusieurs jours : on oriente le modèle vers l'examen un par un
+            messages[-1]["content"] += (
+                "\n(Cette question porte sur plusieurs jours : utilise examine_memos.)"
+            )
         steps = []
 
         for _ in range(MAX_STEPS):
@@ -209,8 +325,13 @@ class CarnetAgent:
                 if isinstance(args, str):
                     args = json.loads(args or "{}")
                 steps.append(_describe_step(name, args))
+                log.info("  agent : %s", steps[-1])
                 messages.append(
-                    {"role": "tool", "tool_name": name, "content": self._run_tool(name, args)}
+                    {
+                        "role": "tool",
+                        "tool_name": name,
+                        "content": await self._run_tool(name, args),
+                    }
                 )
 
         return AgentAnswer(
@@ -228,4 +349,7 @@ def _describe_step(name: str, args: dict) -> str:
         return f"📖 lecture du mémo {args.get('memo_id', '')}"
     if name == "list_memos":
         return "📚 liste des mémos"
+    if name == "examine_memos":
+        query = args.get("query", "")
+        return f"🔍 examen des mémos un par un{f' (« {query} »)' if query else ''}"
     return f"🛠️ {name}"

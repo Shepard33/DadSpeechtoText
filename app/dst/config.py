@@ -38,9 +38,13 @@ class LLMConfig:
     # true : le modèle « réfléchit » avant de répondre (plus lent, plus juste)
     think: bool = os.getenv("LLM_THINK", "false").lower() in ("1", "true", "yes", "oui")
     # Taille de la mémoire de travail du modèle, en jetons (texte + consignes)
-    num_ctx: int = int(os.getenv("LLM_NUM_CTX", "8192"))
+    # (même valeur pour la relecture et l'agent : sinon Ollama recharge le modèle)
+    num_ctx: int = int(os.getenv("LLM_NUM_CTX", "16384"))
     # Envoyer aussi le texte brut de Whisper (utile pour comparer avant/après)
     show_raw: bool = os.getenv("DST_SHOW_RAW", "false").lower() in ("1", "true", "yes", "oui")
+    # Afficher les textes (brut, relu, questions, réponses) dans les logs Docker.
+    # Désactivé par défaut : les mémos sont personnels.
+    log_text: bool = os.getenv("DST_LOG_TEXT", "false").lower() in ("1", "true", "yes", "oui")
 
 
 @dataclass(frozen=True)

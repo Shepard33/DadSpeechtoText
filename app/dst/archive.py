@@ -4,6 +4,7 @@ Les fichiers restent lisibles et modifiables à la main (Bloc-notes, Obsidian...
 C'est aussi la « mémoire » dans laquelle l'agent cherche pour répondre aux questions.
 """
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,6 +28,7 @@ class Memo:
     title: str
     received_at: str
     text: str
+    summary: str = ""
 
 
 def _normalize(text: str) -> str:
@@ -42,6 +44,11 @@ def _normalize(text: str) -> str:
     return "".join(out)
 
 
+def _fold(text: str) -> str:
+    """Tolère les fautes de doublement : « alligot » et « aligot » deviennent « aligot »."""
+    return re.sub(r"([a-z])\1+", r"\1", text)
+
+
 class Archive:
     def __init__(self, root: str | Path):
         self.root = Path(root)
@@ -54,13 +61,15 @@ class Archive:
         title: str,
         audio_duration: float,
         notes: list[str] | None = None,
+        summary: str = "",
     ) -> str:
         now = datetime.now()
         memo_id = now.strftime("%Y-%m-%d_%H%M%S")
         body = (
             "---\n"
             f"titre: {title}\n"
-            f"recu_le: {now:%Y-%m-%d %H:%M}\n"
+            + (f"resume: {summary}\n" if summary else "")
+            + f"recu_le: {now:%Y-%m-%d %H:%M}\n"
             f"duree_audio: {audio_duration:.0f} s\n"
             "---\n\n"
             f"{text}\n"
@@ -83,7 +92,9 @@ class Archive:
         for marker in (RAW_MARKER, NOTES_MARKER):
             text = text.split(marker.strip(), 1)[0]
         text = text.strip().removesuffix("---").strip()
-        return Memo(path.stem, meta.get("titre", ""), meta.get("recu_le", ""), text)
+        return Memo(
+            path.stem, meta.get("titre", ""), meta.get("recu_le", ""), text, meta.get("resume", "")
+        )
 
     def log_exchange(self, user: str, question: str, steps: list[str], answer: str) -> None:
         """Journal des questions posées à l'agent : un fichier par jour, sur le PC."""
@@ -106,13 +117,25 @@ class Archive:
 
     def search(self, query: str, limit: int | None = None) -> list[tuple[Memo, list[str]]]:
         """Recherche par mots-clés, sans tenir compte des accents ni des majuscules."""
-        words = [w for w in _normalize(query).split() if len(w) >= 2 and w not in STOP_WORDS]
+        # Mots d'au moins 2 lettres, et tous les nombres (« jour 3 »)
+        words = [
+            w for w in _normalize(query).split()
+            if (len(w) >= 2 or w.isdigit()) and w not in STOP_WORDS
+        ]
         # Pluriels : « kms » trouve « km », « lentilles » trouve « lentille »
         words = [w[:-1] if len(w) > 2 and w.endswith("s") else w for w in words]
+        words = [w if w.isdigit() else _fold(w) for w in words]
         results = []
         for memo in self.all():
-            normalized = _normalize(memo.title + " " + memo.text)
-            score = sum(normalized.count(w) for w in words)
+            # Le titre compte double : c'est là que figurent « Année II jour 3 »
+            title = " " + _fold(_normalize(memo.title + " " + memo.summary)) + " "
+            normalized = " " + _fold(_normalize(memo.text)) + " "
+            score = sum(
+                2 * title.count(f" {w} ")
+                # Un nombre doit correspondre exactement (« 3 » ne doit pas trouver « 13h »)
+                + (normalized.count(f" {w} ") if w.isdigit() else normalized.count(w))
+                for w in words
+            )
             if score:
                 results.append((score, memo))
         results.sort(key=lambda r: r[0], reverse=True)

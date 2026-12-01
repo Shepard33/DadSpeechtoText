@@ -231,8 +231,8 @@ docker compose run --rm dst transcribe /audio/mon_memo.m4a --proofread
 - **Transcription et traitement 100 % locaux** : aucun service d'IA en ligne, aucune clé d'API payante.
 - Les audios transitent par Telegram (chiffrement client-serveur) le temps de l'envoi. Une évolution prévue propose un canal entièrement privé.
 - Le bot ne répond qu'aux comptes Telegram autorisés dans `.env`.
-- Les mémos reçus par le bot sont écrits dans un dossier temporaire et **effacés dès la fin de la transcription** ; le texte des mémos n'apparaît pas dans les logs.
-- Le jeton du bot n'apparaît jamais dans les logs.
+- Les mémos reçus par le bot sont écrits dans un dossier temporaire et **effacés dès la fin de la transcription** ; les logs n'affichent que les étapes (« transcription en cours… », titre du mémo, mots-clés cherchés par l'agent), jamais le texte complet, sauf option `DST_LOG_TEXT=true`.
+- Le jeton du bot n'apparaît jamais dans les logs. Le texte des mémos non plus, sauf si on l'active (`DST_LOG_TEXT=true`, utile pour le réglage).
 - Aucun mémo n'est publié dans ce dépôt : les dossiers `audio/` et `carnets/` sont ignorés par git.
 
 ## Matériel utilisé

@@ -150,7 +150,14 @@ class Proofreader:
         """
         await self.client.post(
             "/api/generate",
-            json={"model": self.config.model, "prompt": "", "keep_alive": "30m"},
+            json={
+                "model": self.config.model,
+                "prompt": "",
+                "keep_alive": "30m",
+                # Même mémoire de travail que la relecture et l'agent : le modèle est
+                # chargé une seule fois, avec sa taille réelle, et vérifié comme tel.
+                "options": {"num_ctx": self.config.num_ctx},
+            },
         )
         response = await self.client.get("/api/ps")
         for model in response.json().get("models", []):
@@ -169,13 +176,15 @@ class Proofreader:
                     percent,
                 )
 
-    async def proofread(self, raw_text: str) -> Proofreading:
+    async def proofread(self, raw_text: str, memo_name: str = "") -> Proofreading:
         start = time.perf_counter()
         system = SYSTEM_PROMPT
         if self.config.context.strip():
             system += "\n" + CONTEXT_PROMPT.format(context=self.config.context)
         if self.config.glossary.strip():
             system += "\n" + GLOSSARY_PROMPT.format(glossary=self.config.glossary)
+        if memo_name:
+            system += f"\nNom donné à ce mémo par son auteur : {memo_name}"
 
         payload = {
             "model": self.config.model,
