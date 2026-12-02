@@ -1,33 +1,32 @@
-# DST – DadSpeechToText
+# DST – DadSpeechtoText
 
-**L'agent IA local qui transforme les mémos vocaux de mon père en notes et en actions, sans cloud.**
+**L'agent IA local qui transforme les mémos vocaux de mon père en carnets écrits, et qui répond à ses questions sur ces carnets. Sans cloud.**
 
-> 🇬🇧 *DadSpeechToText is a fully local AI agent: my father records voice memos on his iPhone, sends them to a Telegram bot, and gets back a clean, punctuated transcript with a summary and suggested actions. Speech recognition (Whisper) and language processing (local LLM) run on a home PC with an NVIDIA GPU – no cloud AI, no subscription. One `docker compose up` to run it.*
+> 🇬🇧 *DadSpeechtoText is a fully local AI agent. My 77-year-old father dictates the travel diaries he wrote on the way to Santiago de Compostela into his iPhone's Voice Memos app and shares them to a Telegram bot. A home PC with an NVIDIA GPU transcribes them (Whisper), proofreads them (local LLM via Ollama), files them as a diary, and answers his written questions about it with a tool-using agent. No cloud AI, no subscription, no open port: one `docker compose up`.*
 
-> 🚧 **Projet en cours** – réalisé pour l'[ASUS Agent Computer Challenge](https://www.asus.com/microsite/agent-computer/fr/) (catégorie *Developer*).
+Projet réalisé pour l'[ASUS Agent Computer Challenge](https://www.asus.com/microsite/agent-computer/fr/), catégorie *Developer*.
 
 ---
 
-## Le problème
+## L'histoire
 
-Mon père enregistre beaucoup de choses avec l'app **Dictaphone de son iPhone**. Il y a notamment la relecture à voix haute de ses **carnets de pèlerinage sur le chemin de Saint-Jacques-de-Compostelle (août 1996)**.
+De 1996 à 2000, mon père (« Gugut ») et son ami Charlie ont marché quelques jours chaque été vers Saint-Jacques-de-Compostelle. Chaque soir, l'un des deux tenait le carnet. Ils s'étaient promis de le retranscrire un jour pour le partager avec leurs amis. Charlie est mort en juin 2026, et le carnet n'était toujours pas retranscrit.
 
-Ces enregistrements restent ensuite dans son téléphone : pas de texte, rien à relire, rien à retrouver, rien à partager avec la famille.
+Mon père, 77 ans, a donc entrepris de relire ses carnets à voix haute avec l'app **Dictaphone** de son iPhone. Restait à transformer ces enregistrements en texte. Ses contraintes :
 
-Ses contraintes :
-- pas d'adresse e-mail (et il n'en veut pas) ;
-- il doit pouvoir s'en servir **sans aide**, avec les gestes qu'il connaît déjà ;
-- ce sont des souvenirs **personnels** : ils ne doivent pas partir chez un service d'IA en ligne.
+- **pas d'adresse e-mail**, et il n'en veut pas ;
+- uniquement les gestes qu'il connaît déjà sur son téléphone ;
+- ce sont des **souvenirs personnels** : ils ne doivent pas partir chez un service d'IA en ligne.
 
-## La solution
+## Ce que fait DST
 
-1. Mon père envoie son mémo vocal à un **bot Telegram** (ou parle directement dans Telegram).
-2. Sur un PC de la maison, **DST** :
-   - transcrit l'audio en local avec **Whisper** ;
-   - fait relire le texte par un **LLM local** (Ollama) : homophones, accords, ponctuation, et une liste de points « à vérifier » ;
+1. Mon père partage son mémo depuis l'app Dictaphone vers un **bot Telegram**, en deux gestes : **… → Partager → Telegram → le bot**.
+2. Sur le PC de la maison, DST :
+   - **transcrit** l'audio avec **Whisper** (faster-whisper, sur la carte graphique) ;
+   - fait **relire** le texte par un **LLM local** (Qwen3 8B via Ollama) : ponctuation, accords, vocabulaire, et une liste de points « à vérifier » ;
    - **archive** chaque mémo dans un dossier du PC, comme un carnet ;
-   - répond aux **questions écrites** sur les carnets (« Où avons-nous mangé l'aligot ? ») : un **agent** cherche lui-même dans les mémos avant de répondre.
-3. Le résultat revient dans la conversation Telegram quelques secondes plus tard.
+   - répond aux **questions écrites** (« Combien coûtait le taxi qu'on a refusé ? ») grâce à un **agent** qui choisit lui-même ses outils pour chercher dans les carnets.
+3. Le texte ou la réponse revient dans la conversation Telegram, en quelques secondes.
 
 **Toute l'IA tourne en local.** Telegram ne sert que de canal de transport (voir [Confidentialité](#confidentialité)).
 
@@ -42,26 +41,59 @@ flowchart LR
         C --> D["🧠 LLM local (Ollama)<br/>relecture, points à vérifier"]
         D --> K[("📚 Carnets<br/>un fichier par mémo")]
         D --> B
-        Q["🤖 Agent<br/>outils : chercher, lire, lister"] <--> K
+        Q["🤖 Agent<br/>outils : chercher, examiner,<br/>lire, lister"] <--> K
         B <-->|"question écrite"| Q
     end
-    B -->|"3. texte relu"| T
-    T -->|"4. réponse dans la conversation"| A
+    B -->|"3. texte relu ou réponse"| T
+    T -->|"4. dans la conversation"| A
 ```
 
 Le PC n'a besoin d'**aucun port ouvert** ni d'aucun nom de domaine : c'est lui qui va chercher les nouveaux messages chez Telegram.
 
+## Résultats mesurés
+
+Toutes les mesures ont été faites sur les **vrais carnets** de mon père, avec une RTX 5070 (12 Go).
+
+**Vitesse**
+
+| Situation | Temps |
+|---|---|
+| Mémo de 3 min 28 : transcription + relecture | **17 s** (9,5 s + 8 s) |
+| 12 mémos envoyés d'un coup (de 1 à 7 min chacun) | **4 min** au total, dont 2 min pour les 11 derniers |
+| Question précise à l'agent (« Combien coûtait le taxi ? ») | **2 s** |
+| Question sur plusieurs jours (« A-t-il plu tous les jours ? ») | **environ 20 s** |
+| Tout premier mémo après le démarrage (chargement des modèles) | 30 à 60 s |
+
+**Qualité de la transcription**
+
+Mon père a corrigé lui-même deux mémos transcrits par DST. On a comparé mot à mot :
+
+| Mémo | Taux d'erreur par mot | Longueur |
+|---|---|---|
+| Mercredi 21 août 1997, première dictée, vocabulaire de base | 7,3 % | 386 mots |
+| Jeudi 22 août 1997, diction plus posée, vocabulaire complété | **4,3 %** | 256 mots |
+
+Soit **plus de 95 % des mots justes** sur des carnets pleins d'argot et de noms de villages. Ce n'est mesuré que sur deux textes : c'est une indication, pas une étude.
+
+**Réponses de l'agent** (vérifiées à la main contre les textes)
+
+| Question | Réponse | Verdict |
+|---|---|---|
+| Combien coûtait le taxi qu'on a refusé ? | 400 francs, d'après le mémo du jour 5 | ✅ |
+| Combien coûtait le forfait pèlerin ? | 37 francs, d'après le mémo du 22 août 1997 | ✅ |
+| A-t-il plu tous les jours ? | 4 jours cités, dont 2 justes ; un jour de pluie oublié ; conclusion fausse | ❌ voir [Limites](#limites-connues) |
+
 ## Démarrage rapide
 
 **Prérequis :**
-- Docker Desktop (Windows/macOS) ou Docker Engine (Linux) ;
-- pour l'accélération GPU : une **carte NVIDIA** avec un pilote récent (sous Linux, avec le *NVIDIA Container Toolkit*) ;
+- Docker Desktop (Windows, macOS) ou Docker Engine (Linux) ;
+- pour l'accélération GPU : une **carte NVIDIA** avec un pilote récent (sous Linux, avec le *NVIDIA Container Toolkit*). 12 Go de mémoire graphique pour la configuration par défaut ;
 - un compte Telegram.
 
 > ⚠️ **Compatibilité matérielle**
 > - **NVIDIA (CUDA)** : testé et validé sur une RTX 5070.
 > - **AMD (ROCm) et Intel** : non pris en charge par l'image actuelle. Le moteur CTranslate2 propose des versions ROCm séparées, mais **nous n'avons pas de carte AMD sous la main pour les tester**. Les contributions sont les bienvenues !
-> - **Sans carte NVIDIA** (AMD, Intel, Mac…) : utiliser la variante **processeur** `dst-cpu` au lieu de `dst` (voir plus bas). Ça fonctionne partout, mais plus lentement.
+> - **Sans carte NVIDIA** (AMD, Intel, Mac…) : variante **processeur** `dst-cpu` (voir plus bas). Ça fonctionne partout, mais beaucoup plus lentement.
 
 ### 1. Créer le bot Telegram (5 minutes, une seule fois)
 
@@ -74,19 +106,19 @@ Le PC n'a besoin d'**aucun port ouvert** ni d'aucun nom de domaine : c'est lui q
 > 💡 Sous Windows et macOS, **lancer Docker Desktop d'abord** et attendre « Engine running » : sans lui, aucune commande `docker` ne fonctionne. Pour un bot toujours disponible : *Settings → General → Start Docker Desktop when you sign in to your computer*. Le bot redémarre alors tout seul à chaque allumage du PC.
 
 ```bash
-git clone https://github.com/Shepard33/DadSpeechToText.git
-cd DadSpeechToText
+git clone https://github.com/Shepard33/DadSpeechtoText.git
+cd DadSpeechtoText
 cp .env.example .env          # sous Windows PowerShell : Copy-Item .env.example .env
 ```
 
 Ouvrir `.env` et coller le jeton après `TELEGRAM_BOT_TOKEN=`, puis :
 
 ```bash
-docker compose up -d --build              # carte NVIDIA
+docker compose up -d --build                 # carte NVIDIA
 docker compose --profile cpu up -d dst-cpu   # ou : sans carte NVIDIA
 ```
 
-Au premier lancement, le modèle Whisper (~1,6 Go) est téléchargé une seule fois et conservé dans un volume Docker.
+Au premier lancement, DST télécharge une seule fois le modèle Whisper (~1,6 Go) et le modèle de langage (~5 Go), puis les garde dans des volumes Docker. Attendre dans les logs la ligne **« Modèle qwen3:8b chargé à 100 % sur le GPU »**.
 
 ### 3. Autoriser les utilisateurs
 
@@ -96,144 +128,113 @@ Le bot est **privé** : il ne répond qu'aux identifiants Telegram listés dans 
 2. Ajouter ces identifiants dans `.env`, séparés par des virgules : `TELEGRAM_ALLOWED_USER_IDS=123456789,987654321`.
 3. Relancer : `docker compose up -d`.
 
-### 4. Envoyer un mémo
+### 4. Utiliser
 
-Depuis l'app **Dictaphone** de l'iPhone : toucher un enregistrement, puis **… → Partager → Telegram →** choisir le bot. Quelques secondes plus tard, la transcription arrive dans la conversation. Un message vocal Telegram fonctionne aussi.
+- **Un mémo** : depuis l'app **Dictaphone** de l'iPhone, toucher un enregistrement, puis **… → Partager → Telegram →** le bot. Un message vocal Telegram fonctionne aussi.
+- **Une question** : l'écrire au bot, simplement (« Où avons-nous dormi le premier soir ? »).
 
-> 🔌 **Aucun port à ouvrir, aucun nom de domaine** : le bot va lui-même chercher les messages chez Telegram (connexion sortante). Si le PC était éteint, les mémos reçus entre-temps sont traités au démarrage (Telegram les conserve 24 h).
+> 🔌 Si le PC était éteint, les mémos reçus entre-temps sont traités au démarrage : Telegram les conserve 24 h.
 
-Commandes utiles :
+### Réglages utiles (`.env`)
+
+| Variable | Rôle |
+|---|---|
+| `WHISPER_HOTWORDS` | Vocabulaire difficile (villages, noms, plats régionaux), utilisé par Whisper **et** par la relecture |
+| `LLM_CONTEXT` | Les mémos décrits en une phrase (« carnets d'un pèlerinage à pied, écrits à deux ») |
+| `LLM_MODEL` | Modèle Ollama (`qwen3:8b` par défaut) |
+| `DST_SHOW_RAW` | Envoyer aussi le texte brut de Whisper, pour comparer avant et après relecture |
+| `DST_SHOW_STEPS` | Afficher dans Telegram les étapes de l'agent |
+| `TZ` | Fuseau horaire des logs (`Europe/Paris`) |
+
+### Commandes utiles
 
 ```bash
 docker compose logs -f dst      # suivre ce que fait le bot
 docker compose down             # arrêter le bot
 
 # Transcrire un fichier sans passer par Telegram (fichier déposé dans audio/) :
-docker compose run --rm dst transcribe /audio/mon_memo.m4a --save
+docker compose run --rm dst transcribe /audio/mon_memo.m4a --save --proofread
+
+# Produire des sous-titres horodatés (.srt), par exemple pour une vidéo :
+docker compose run --rm dst transcribe /audio/ma_video.mp4 --srt
 ```
 
-### Formats pris en charge
+DST lit directement les formats courants, **sans conversion préalable** : `.m4a` (Dictaphone), `.ogg` (messages vocaux Telegram), `.mp3`, `.wav`, et même les vidéos `.mp4`, `.mov`, `.mkv`, `.webm` (seule la piste audio est utilisée).
 
-DST lit directement les fichiers audio et vidéo courants, **sans conversion préalable** : le décodage est fait par faster-whisper (via PyAV).
+## Comment ça marche
 
-| Format | Exemple d'origine |
-|---|---|
-| `.m4a` | mémos de l'app Dictaphone de l'iPhone |
-| `.ogg` (Opus) | messages vocaux Telegram |
-| `.mp3`, `.wav` | enregistreurs, fichiers audio classiques |
-| `.webm`, `.mp4`, `.mkv` | vidéos : seule la piste audio est utilisée |
+### Transcription : une image légère et rapide
 
-Inutile de convertir un fichier avant de le donner à DST : la conversion fait perdre du temps (plusieurs minutes pour un enregistrement d'une heure et demie) sans améliorer le résultat.
+Les images Whisper « toutes faites » avec GPU pèsent souvent **plus de 15 Go**, parce qu'elles embarquent PyTorch. DST utilise **faster-whisper** (moteur CTranslate2), qui n'en a pas besoin : seules les bibliothèques CUDA utiles (cuBLAS, cuDNN) sont installées par pip. L'image DST pèse **2 Go**.
 
-## Choix techniques
+Le modèle **`large-v3-turbo`** a été retenu après comparaison sur un vrai mémo de 1 min 14 : 4,2 s de transcription au lieu de 13,6 s pour `large-v3`, et moins d'erreurs sur les noms de lieux. Il laisse aussi de la place au LLM sur la carte graphique.
 
-### Une image Docker légère
-
-Les images Whisper « toutes faites » avec GPU pèsent souvent **plus de 15 Go**, parce qu'elles embarquent PyTorch.
-DST utilise **faster-whisper** (moteur CTranslate2), qui n'a pas besoin de PyTorch. Les seules bibliothèques CUDA nécessaires (cuBLAS, cuDNN) sont installées par pip.
-→ **Image optimisée, sans dépendances inutiles.**
-
-### Choix du modèle Whisper
-
-Mesures réelles sur un mémo de 1 min 14 (RTX 5070) :
-
-| Modèle | Temps de transcription | Qualité observée |
-|---|---|---|
-| `large-v3` | 13,6 s | erreurs sur un nom de lieu et une date |
-| **`large-v3-turbo`** ✅ | **4,2 s** (2,7 s dans l'image DST) | noms de lieux et date corrects, ponctuation propre |
-
-`large-v3-turbo` est **3 fois plus rapide**, meilleur sur nos enregistrements, et plus léger en mémoire vidéo, ce qui laisse de la place au LLM.
-
-Dans l'image DST, ce mémo de 74 s est transcrit en **2,7 s, soit 27 fois plus vite que le temps réel**. La toute première transcription après le démarrage est plus lente (préchauffage du GPU) : c'est pourquoi le bot gardera le modèle chargé en permanence.
-
-### Gestion des « hallucinations » de Whisper
-
-Sur les silences de fin d'enregistrement, Whisper invente parfois des phrases comme *« Sous-titrage Société Radio-Canada »* (il a été entraîné sur beaucoup de vidéos sous-titrées).
-DST les élimine de deux façons :
-- un filtre de détection de la voix (VAD) qui ignore les silences ;
-- une liste de formules parasites connues, supprimées du texte.
-
-### Un agent qui connaît les carnets
-
-Chaque mémo transcrit est rangé dans le dossier `carnets/` du PC : un fichier texte par mémo, avec un titre trouvé par le LLM (« Mercredi 21 août : le grand départ »). On peut l'ouvrir avec le Bloc-notes, le sauvegarder, l'imprimer.
-
-Quand mon père **écrit une question** au bot, ce n'est plus une simple transcription : un **agent** prend le relais. Le LLM local reçoit la question et trois **outils** :
-
-| Outil | Rôle |
-|---|---|
-| `search_memos` | chercher des mots-clés dans tous les mémos (sans tenir compte des accents) |
-| `read_memo` | lire un mémo en entier |
-| `list_memos` | lister les mémos avec leur titre |
-
-Le modèle **décide seul** quels outils appeler et dans quel ordre. Par exemple, pour « Où avons-nous mangé l'aligot ? », il cherche « aligot », lit le mémo trouvé, puis répond en citant le jour du carnet. S'il ne trouve rien, il essaie d'autres mots-clés ou le dit simplement : **il ne répond qu'à partir des mémos**, sans rien inventer.
-
-Avec `DST_SHOW_STEPS=true`, le bot affiche aussi les étapes de l'agent (« 🔎 recherche « aligot » », « 📖 lecture du mémo… ») : pratique pour comprendre ce qu'il fait.
-
-Chaque échange est aussi noté dans un **journal** sur le PC (`carnets/conversations/`, un fichier par jour : question, étapes, réponse). On peut ainsi vérifier les réponses de l'agent sans rien demander à l'utilisateur.
-
-Tout se passe sur le PC : les outils lisent des fichiers locaux, le modèle tourne dans Ollama, rien ne part sur Internet.
-
-### Noms propres et lieux
-
-Whisper connaît mal les petits villages et les noms de famille (« Haumont-Aubrac » au lieu d'**Aumont-Aubrac**). La variable `WHISPER_HOTWORDS` du fichier `.env` lui donne une liste de mots à privilégier (la même liste sert au LLM de relecture) :
-
-```
-WHISPER_HOTWORDS=Le Puy-en-Velay, Aumont-Aubrac, Nasbinals
-```
+Sur les silences, Whisper invente parfois des phrases comme *« Sous-titrage Société Radio-Canada »*. DST les élimine avec un filtre de détection de la voix (VAD) et une liste de formules parasites connues.
 
 ### Relecture par un LLM local
 
-Whisper écrit **ce qu'il entend**. Sur les carnets de mon père, ses erreurs typiques sont :
+Whisper écrit **ce qu'il entend**. La relecture par Qwen3 corrige la **forme**, jamais le **fond** :
 
-| Whisper a écrit | Mon père a dit | Type d'erreur |
-|---|---|---|
-| la **fin** devient insistante | la **faim** devient insistante | homophone |
-| ni **paix**, ni **roux** | ni **pets**, ni **rots** | homophone |
-| son modèle de société **des armées** sans rival | **désormais** sans rival | homophone |
-| **Arrivé** à Nasbinals | **Arrivés** (ils sont deux) | accord |
-| un **Alligo**, des **tripots** | un **aligot**, des **tripoux** | mots régionaux |
-
-Le texte passe donc par un **LLM local** (par défaut `qwen3:8b` via Ollama, environ 5 Go, qui tient sur la carte graphique à côté de Whisper). Ses consignes sont strictes :
-
-- corriger **la forme** (homophones évidents, accords, ponctuation), **jamais le fond** : ni les faits, ni les chiffres, ni le style télégraphique du carnet ;
+- ponctuation et majuscules, dans le style télégraphique du carnet ;
+- accords et homophones évidents (« la **fin** devient insistante » → « la **faim** ») ;
+- orthographe exacte du vocabulaire fourni (`WHISPER_HOTWORDS`) ;
 - un mot inhabituel mais plausible **reste tel quel** : il y avait vraiment une barque au milieu d'un dortoir ;
-- en cas de doute, **ne pas corriger mais signaler** : les remarques arrivent dans un message « 📌 À vérifier » ;
-- signaler un passage qui ne semble pas faire partie de la dictée (conversation en arrière-plan).
+- en cas de doute, **ne pas corriger mais signaler** dans un message « 📌 À vérifier ».
 
-Deux réglages du fichier `.env` améliorent nettement la relecture :
-- `LLM_CONTEXT` décrit les mémos en une phrase (« carnets d'un pèlerinage à pied, écrits à deux ») : le modèle comprend qu'il faut accorder au pluriel, que « causette » a plus de sens que « Cosette »… ;
-- `WHISPER_HOTWORDS` sert aussi de vocabulaire au LLM, qui reprend l'orthographe exacte des lieux et des noms.
+Deux garde-fous : la réponse du modèle est **structurée** (schéma JSON imposé par Ollama), et un texte relu beaucoup plus court ou plus long que l'original (résumé, invention) est **rejeté** au profit du texte brut. Si Ollama ne répond pas, le texte de Whisper arrive quand même.
 
-> 🖥️ Au démarrage du PC, Docker peut lancer Ollama avant que la carte graphique soit prête : Ollama tournerait alors sur le processeur, 20 fois plus lentement. Le petit script `docker/ollama-start.sh` vérifie ce qu'Ollama a détecté et le relance si besoin. DST vérifie aussi, au démarrage, que le modèle est chargé à 100 % sur la carte.
+### Un agent qui connaît les carnets
 
-Deux garde-fous techniques :
-- la réponse du modèle est **structurée** (schéma JSON imposé par Ollama) ;
-- si le texte relu est beaucoup plus court ou plus long que l'original (résumé ou invention), il est **rejeté** et le texte brut est envoyé à la place. Même chose si Ollama ne répond pas : le texte de Whisper arrive toujours.
+Chaque mémo est rangé dans le dossier `carnets/` du PC : un fichier texte par mémo, lisible avec le Bloc-notes. Quand mon père **écrit une question**, un **agent** prend le relais. Le LLM reçoit la question et quatre **outils**, et **décide seul** lesquels appeler et dans quel ordre :
 
-Pour comparer avant/après, `DST_SHOW_RAW=true` envoie aussi le texte brut, et en ligne de commande :
+| Outil | Rôle |
+|---|---|
+| `search_memos` | chercher des mots-clés dans tous les mémos (sans tenir compte des accents ni des fautes de doublement : « alligot » trouve « aligot ») |
+| `examine_memos` | poser la question à **chaque mémo séparément**, puis rassembler les réponses : pour les questions sur plusieurs jours |
+| `read_memo` | lire un mémo en entier |
+| `list_memos` | lister les mémos avec leur titre |
 
-```bash
-docker compose run --rm dst transcribe /audio/mon_memo.m4a --proofread
-```
+Pourquoi `examine_memos` ? Un modèle de 8 milliards de paramètres se perd quand on lui donne dix mémos d'un coup : sur « A-t-il plu tous les jours ? », il ne résumait que le premier. Interrogé sur un seul mémo à la fois, il répond bien mieux. C'est plus lent (un appel par mémo), mais plus fiable.
 
-> Le modèle de langage est téléchargé automatiquement au premier lancement, puis conservé dans un volume Docker. Ollama n'expose **aucun port** : seul DST peut l'appeler, sur le réseau interne de Docker.
+Garde-fous de l'agent :
+- **il doit chercher avant de répondre**. Lors des tests, le modèle a tenté plusieurs fois de répondre de mémoire : DST le détecte et le relance (« cherche d'abord dans les mémos ») ;
+- consignes strictes : pas de « probablement », chaque information doit venir d'un mémo cité ;
+- chaque échange est noté dans un **journal** sur le PC (`carnets/conversations/`), pour vérifier les réponses à froid.
 
-### Bonnes pratiques du dépôt
+### Robustesse
 
-- **Dépendances épinglées** : toutes les versions sont fixées dans `requirements.txt`. Une mise à jour non maîtrisée de PyAV (le décodeur audio) a déjà cassé la transcription pendant le développement.
-- **Fins de ligne imposées en LF** (`.gitattributes`) : le code tourne dans un conteneur Linux, même quand il est cloné sous Windows. Ça évite les erreurs dues aux fins de ligne Windows (CRLF).
-- **Secrets hors du dépôt** : le fichier `.env` (jeton du bot, identifiants) est ignoré par git. Seul `.env.example` est publié.
-- **Données personnelles hors du dépôt** : aucun fichier audio n'est jamais publié (`audio/` et `*.m4a` sont ignorés).
-- **Conteneur non-root** : l'application tourne avec un utilisateur dédié, sans droits administrateur.
+- **Archivage avant envoi** : un mémo est enregistré sur le PC avant d'être renvoyé sur Telegram. Une coupure réseau ne fait jamais perdre un texte, et chaque envoi est réessayé jusqu'à 3 fois.
+- **Démarrage du GPU** : au démarrage du PC, Docker peut lancer Ollama avant que la carte graphique soit prête ; Ollama tournerait alors 20 fois plus lentement, sur le processeur. Le script `docker/ollama-start.sh` vérifie ce qu'Ollama a détecté et le relance si besoin, et DST vérifie au démarrage que le modèle est bien chargé à 100 % sur la carte (sinon, un avertissement explicite s'affiche dans les logs).
+
+## Limites connues
+
+Nous les avons rencontrées en testant avec les vrais carnets. Les voici telles quelles.
+
+- **Jeux de mots et argot.** « Ni **pet**, ni **rôt** » est transcrit « ni **paix**, ni **roux** » : une phrase correcte en français, que seul l'humour du contexte permet de corriger. Le modèle de 8B n'y arrive pas. Même chose pour « au **pieu** » ou « **dix balles** ».
+- **La relecture peut introduire des fautes.** Rarement, mais c'est arrivé : « 1996 à 2000 » devenu « 1996 à **2,000** », « pluie » devenu « **plue** », deux phrases fusionnées.
+- **Les questions sur plusieurs jours restent partielles.** Sur « A-t-il plu tous les jours ? », l'agent distingue bien les années et les jours, mais il oublie encore un jour de pluie et conclut mal. Les questions **précises** (un prix, un lieu, une date), elles, sont fiables dans nos tests.
+- **Le nom des mémos se perd.** Quand on partage un mémo de l'app Dictaphone vers Telegram sur iPhone, Telegram le convertit en message vocal, **sans son nom**. Pour que l'agent s'y retrouve, mieux vaut **dire l'année et le jour au début** de chaque enregistrement.
+- **Le démarrage du GPU n'est pas encore infaillible.** Le script de relance a fonctionné après un redémarrage de Docker, mais il a laissé passer un démarrage raté une fois. L'avertissement dans les logs permet alors de relancer à la main : `docker compose restart ollama`, puis `docker compose restart dst`.
+
+**Notre hypothèse pour la suite**, non vérifiée : avec 12 Go de mémoire graphique, DST doit se contenter d'un modèle de 8 milliards de paramètres à côté de Whisper. Une carte de 24 à 32 Go permettrait des modèles de 24 à 32 milliards de paramètres, réputés nettement meilleurs pour croiser plusieurs documents. C'est la première évolution à tester.
 
 ## Confidentialité
 
-- **Transcription et traitement 100 % locaux** : aucun service d'IA en ligne, aucune clé d'API payante.
-- Les audios transitent par Telegram (chiffrement client-serveur) le temps de l'envoi. Une évolution prévue propose un canal entièrement privé.
+- **Transcription, relecture et agent 100 % locaux** : aucun service d'IA en ligne, aucune clé d'API payante.
+- Les audios transitent par Telegram (chiffrement client-serveur, pas de bout en bout) le temps de l'envoi.
 - Le bot ne répond qu'aux comptes Telegram autorisés dans `.env`.
-- Les mémos reçus par le bot sont écrits dans un dossier temporaire et **effacés dès la fin de la transcription** ; les logs n'affichent que les étapes (« transcription en cours… », titre du mémo, mots-clés cherchés par l'agent), jamais le texte complet, sauf option `DST_LOG_TEXT=true`.
-- Le jeton du bot n'apparaît jamais dans les logs. Le texte des mémos non plus, sauf si on l'active (`DST_LOG_TEXT=true`, utile pour le réglage).
-- Aucun mémo n'est publié dans ce dépôt : les dossiers `audio/` et `carnets/` sont ignorés par git.
+- Les audios reçus sont écrits dans un dossier temporaire et **effacés dès la fin de la transcription**.
+- Les logs n'affichent que les étapes (« transcription en cours… », titre du mémo, mots-clés cherchés), jamais le texte complet ni le jeton du bot. L'option `DST_LOG_TEXT=true` affiche les textes, pour le réglage.
+- Ollama n'expose **aucun port** : seul DST peut l'appeler, sur le réseau interne de Docker.
+- Aucun mémo n'est publié dans ce dépôt : `audio/`, `carnets/` et les fichiers `.env` sont ignorés par git.
+
+## Bonnes pratiques du dépôt
+
+- **Dépendances épinglées** dans `requirements.txt` et images Docker versionnées : une mise à jour non maîtrisée de PyAV (le décodeur audio) a déjà cassé la transcription pendant le développement.
+- **Fins de ligne imposées en LF** (`.gitattributes`) : le code tourne dans un conteneur Linux, même cloné sous Windows.
+- **Secrets hors du dépôt** : seul `.env.example` est publié.
+- **Conteneur non-root** : l'application tourne avec un utilisateur dédié.
+- **Numéro de version** affiché au démarrage dans les logs.
 
 ## Matériel utilisé
 
@@ -247,12 +248,13 @@ docker compose run --rm dst transcribe /audio/mon_memo.m4a --proofread
 ## Évolutions prévues
 
 - [x] Bot Telegram : envoi d'un mémo, réception du texte
-- [x] LLM local : homophones, accords, ponctuation, points à vérifier
-- [x] Agent local : archive des mémos et questions sur les carnets
+- [x] Relecture par LLM local : ponctuation, accords, vocabulaire, points à vérifier
+- [x] Agent local : archive des mémos, questions sur les carnets, examen mémo par mémo
+- [ ] Tester un modèle plus gros sur une carte de 24 à 32 Go, pour les questions sur plusieurs jours
+- [ ] Carnet de corrections personnel : DST apprend des corrections de l'auteur (« ni paix, ni roux » → « ni pet, ni rôt »)
 - [ ] Installation simplifiée : script de mise en route, autorisation des utilisateurs en un clic
-- [ ] Canal bonus : dossier partagé surveillé (iCloud, Google Drive, Syncthing…), avec retrait automatique des audios
-- [ ] Canal 100 % privé : raccourci iPhone + tunnel chiffré de bout en bout
-- [ ] Mode homelab : nœud toujours allumé qui réveille le PC GPU à la demande (Wake-on-LAN)
+- [ ] Canal 100 % privé, chiffré de bout en bout (raccourci iPhone + tunnel)
+- [ ] Mise en page des carnets complets, pour les imprimer et les partager avec les amis de Charlie
 
 ## Licence
 

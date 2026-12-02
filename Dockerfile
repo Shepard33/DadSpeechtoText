@@ -1,4 +1,4 @@
-# DadSpeechToText - image légère : faster-whisper sans PyTorch
+# DadSpeechtoText - image légère : faster-whisper sans PyTorch
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

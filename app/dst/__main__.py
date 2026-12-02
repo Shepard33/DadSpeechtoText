@@ -71,6 +71,10 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
             for note in proof.notes:
                 print(f"  * {note}")
             print()
+        if args.srt:
+            srt = f.with_suffix(".srt")
+            srt.write_text(result.to_srt(), encoding="utf-8")
+            print(f"-> sous-titres horodatés dans {srt}\n")
         if args.save:
             out = f.with_suffix(".txt")
             out.write_text(text + "\n", encoding="utf-8")
@@ -86,7 +90,7 @@ def cmd_bot(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="dst", description="DadSpeechToText - agent IA local pour mémos vocaux"
+        prog="dst", description="DadSpeechtoText - agent IA local pour mémos vocaux"
     )
     parser.add_argument("--version", action="version", version=f"dst {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -95,6 +99,7 @@ def main() -> int:
     p.add_argument("files", nargs="+", help="chemins des fichiers audio (dans /audio)")
     p.add_argument("--save", action="store_true", help="enregistrer un .txt à côté de chaque audio")
     p.add_argument("--proofread", action="store_true", help="relire le texte avec le LLM local")
+    p.add_argument("--srt", action="store_true", help="enregistrer des sous-titres horodatés (.srt)")
     p.set_defaults(func=cmd_transcribe)
 
     p = sub.add_parser("bot", help="lancer le bot Telegram")

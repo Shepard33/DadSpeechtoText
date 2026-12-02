@@ -2,7 +2,7 @@
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from faster_whisper import WhisperModel
 
@@ -28,6 +28,23 @@ class Transcription:
     language: str
     audio_duration: float  # durée de l'audio, en secondes
     processing_time: float  # temps de transcription, en secondes
+    # Phrases horodatées (début, fin en secondes, texte) : pour les sous-titres
+    segments: list[tuple[float, float, str]] = field(default_factory=list)
+
+    def to_srt(self) -> str:
+        """Sous-titres au format SRT (lisible par VLC, YouTube, les logiciels de montage)."""
+
+        def stamp(seconds: float) -> str:
+            ms = round(seconds * 1000)
+            h, ms = divmod(ms, 3_600_000)
+            m, ms = divmod(ms, 60_000)
+            s, ms = divmod(ms, 1000)
+            return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+        return "\n".join(
+            f"{i}\n{stamp(start)} --> {stamp(end)}\n{text}\n"
+            for i, (start, end, text) in enumerate(self.segments, 1)
+        )
 
 
 class Transcriber:
@@ -51,12 +68,13 @@ class Transcriber:
             condition_on_previous_text=False,  # évite qu'une erreur se répète en boucle
         )
         kept = [
-            s.text.strip()
+            (s.start, s.end, s.text.strip())
             for s in segments
             if s.text.strip() and not _HALLUCINATION_RE.match(s.text)
         ]
         return Transcription(
-            text=" ".join(kept),
+            text=" ".join(text for _, _, text in kept),
+            segments=kept,
             language=info.language,
             audio_duration=info.duration,
             processing_time=time.perf_counter() - start,
