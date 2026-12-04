@@ -9,7 +9,8 @@ class WhisperConfig:
     model: str = os.getenv("WHISPER_MODEL", "large-v3-turbo")
     device: str = os.getenv("WHISPER_DEVICE", "cuda")
     compute_type: str = os.getenv("WHISPER_COMPUTE_TYPE", "float16")
-    language: str = os.getenv("WHISPER_LANGUAGE", "fr")
+    # Vide = détection automatique de la langue ; "fr", "en"… pour la forcer
+    language: str | None = os.getenv("WHISPER_LANGUAGE") or None
     # Mots difficiles (lieux, noms propres) que Whisper doit privilégier
     hotwords: str | None = os.getenv("WHISPER_HOTWORDS") or None
 
@@ -39,7 +40,9 @@ class LLMConfig:
     think: bool = os.getenv("LLM_THINK", "false").lower() in ("1", "true", "yes", "oui")
     # Taille de la mémoire de travail du modèle, en jetons (texte + consignes)
     # (même valeur pour la relecture et l'agent : sinon Ollama recharge le modèle)
-    num_ctx: int = int(os.getenv("LLM_NUM_CTX", "16384"))
+    # Mémoire de travail du modèle. 8192 suffit (mesuré : 1 400 jetons au plus) et laisse
+    # de la place à Whisper et à Windows sur une carte de 12 Go.
+    num_ctx: int = int(os.getenv("LLM_NUM_CTX", "8192"))
     # Envoyer aussi le texte brut de Whisper (utile pour comparer avant/après)
     show_raw: bool = os.getenv("DST_SHOW_RAW", "false").lower() in ("1", "true", "yes", "oui")
     # Afficher les textes (brut, relu, questions, réponses) dans les logs Docker.

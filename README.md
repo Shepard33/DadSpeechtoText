@@ -4,6 +4,8 @@
 
 > 🇬🇧 *DadSpeechtoText is a fully local AI agent. My 77-year-old father dictates the travel diaries he wrote on the way to Santiago de Compostela into his iPhone's Voice Memos app and shares them to a Telegram bot. A home PC with an NVIDIA GPU transcribes them (Whisper), proofreads them (local LLM via Ollama), files them as a diary, and answers his written questions about it with a tool-using agent. No cloud AI, no subscription, no open port: one `docker compose up`.*
 
+🎬 **[Vidéo de démonstration (1 min 51)](https://youtu.be/Nf3e7MUM5_8)** · *Demo video, French with English subtitles*
+
 Projet réalisé pour l'[ASUS Agent Computer Challenge](https://www.asus.com/microsite/agent-computer/fr/), catégorie *Developer*.
 
 ---
@@ -139,9 +141,11 @@ Le bot est **privé** : il ne répond qu'aux identifiants Telegram listés dans 
 
 | Variable | Rôle |
 |---|---|
-| `WHISPER_HOTWORDS` | Vocabulaire difficile (villages, noms, plats régionaux), utilisé par Whisper **et** par la relecture |
+| `WHISPER_LANGUAGE` | Vide par défaut : langue détectée automatiquement. `fr`, `en`… pour la forcer |
+| `WHISPER_HOTWORDS` | Facultatif : vocabulaire difficile de vos enregistrements (villages, noms, plats régionaux), utilisé par Whisper **et** par la relecture |
 | `LLM_CONTEXT` | Les mémos décrits en une phrase (« carnets d'un pèlerinage à pied, écrits à deux ») |
 | `LLM_MODEL` | Modèle Ollama (`qwen3:8b` par défaut) |
+| `LLM_NUM_CTX` | Mémoire de travail du modèle : `8192` par défaut, adapté à une carte de 12 Go |
 | `DST_SHOW_RAW` | Envoyer aussi le texte brut de Whisper, pour comparer avant et après relecture |
 | `DST_SHOW_STEPS` | Afficher dans Telegram les étapes de l'agent |
 | `TZ` | Fuseau horaire des logs (`Europe/Paris`) |
@@ -210,10 +214,13 @@ Garde-fous de l'agent :
 
 Nous les avons rencontrées en testant avec les vrais carnets. Les voici telles quelles.
 
+- **La relecture et l'agent sont faits pour le français.** La transcription fonctionne dans toutes les langues de Whisper (détection automatique). Un mémo dans une autre langue reçoit donc le texte de Whisper **sans relecture**, et l'agent répond en français.
+
 - **Jeux de mots et argot.** « Ni **pet**, ni **rôt** » est transcrit « ni **paix**, ni **roux** » : une phrase correcte en français, que seul l'humour du contexte permet de corriger. Le modèle de 8B n'y arrive pas. Même chose pour « au **pieu** » ou « **dix balles** ».
 - **La relecture peut introduire des fautes.** Rarement, mais c'est arrivé : « 1996 à 2000 » devenu « 1996 à **2,000** », « pluie » devenu « **plue** », deux phrases fusionnées.
 - **Les questions sur plusieurs jours restent partielles.** Sur « A-t-il plu tous les jours ? », l'agent distingue bien les années et les jours, mais il oublie encore un jour de pluie et conclut mal. Les questions **précises** (un prix, un lieu, une date), elles, sont fiables dans nos tests.
 - **Le nom des mémos se perd.** Quand on partage un mémo de l'app Dictaphone vers Telegram sur iPhone, Telegram le convertit en message vocal, **sans son nom**. Pour que l'agent s'y retrouve, mieux vaut **dire l'année et le jour au début** de chaque enregistrement.
+- **12 Go de mémoire graphique, c'est juste.** Whisper et Qwen3 occupent environ 9 Go ; avec Windows, un navigateur et un grand écran, la carte peut saturer. Le pilote déborde alors en silence vers la mémoire du PC, et la relecture passe de 83 à 6 jetons par seconde (mesuré). D'où `LLM_NUM_CTX=8192` par défaut, au lieu de 16384 : nos plus longues requêtes font 1 400 jetons. Si DST ralentit, fermer les applications gourmandes, ou un autre Ollama qui garderait un modèle chargé.
 - **Le démarrage du GPU n'est pas encore infaillible.** Le script de relance a fonctionné après un redémarrage de Docker, mais il a laissé passer un démarrage raté une fois. L'avertissement dans les logs permet alors de relancer à la main : `docker compose restart ollama`, puis `docker compose restart dst`.
 
 **Notre hypothèse pour la suite**, non vérifiée : avec 12 Go de mémoire graphique, DST doit se contenter d'un modèle de 8 milliards de paramètres à côté de Whisper. Une carte de 24 à 32 Go permettrait des modèles de 24 à 32 milliards de paramètres, réputés nettement meilleurs pour croiser plusieurs documents. C'est la première évolution à tester.
@@ -251,6 +258,7 @@ Nous les avons rencontrées en testant avec les vrais carnets. Les voici telles 
 - [x] Relecture par LLM local : ponctuation, accords, vocabulaire, points à vérifier
 - [x] Agent local : archive des mémos, questions sur les carnets, examen mémo par mémo
 - [ ] Tester un modèle plus gros sur une carte de 24 à 32 Go, pour les questions sur plusieurs jours
+- [ ] Vocabulaire auto-apprenant : quand la relecture doute d'un nom propre, le bot propose de l'ajouter au vocabulaire en un clic
 - [ ] Carnet de corrections personnel : DST apprend des corrections de l'auteur (« ni paix, ni roux » → « ni pet, ni rôt »)
 - [ ] Installation simplifiée : script de mise en route, autorisation des utilisateurs en un clic
 - [ ] Canal 100 % privé, chiffré de bout en bout (raccourci iPhone + tunnel)

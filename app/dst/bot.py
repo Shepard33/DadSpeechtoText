@@ -296,7 +296,10 @@ class DSTBot:
 
         # Relecture par le LLM local ; en cas de problème, on envoie le texte brut
         text, notes, timing, title = result.text, [], "", ""
-        if self.proofreader:
+        if self.proofreader and result.language != "fr":
+            # La relecture est écrite pour le français : une autre langue garde le texte de Whisper
+            log.info("Langue détectée : %s, relecture ignorée (réservée au français)", result.language)
+        if self.proofreader and result.language == "fr":
             log.info("✍️ Relecture du texte en cours…")
             await self._quietly(status.edit_text("✍️ Relecture du texte…"), "statut")
             await self._quietly(message.chat.send_action(ChatAction.TYPING), "indicateur")

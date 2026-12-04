@@ -63,7 +63,9 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         )
         print(result.text + "\n")
         text = result.text
-        if args.proofread and text:
+        if args.proofread and text and result.language != "fr":
+            print(f"(langue détectée : {result.language}, relecture réservée au français)\n")
+        if args.proofread and text and result.language == "fr":
             proof = asyncio.run(_proofread(text))
             text = proof.text
             print(f"--- Après relecture ({proof.processing_time:.1f} s)\n")
