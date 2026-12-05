@@ -100,14 +100,19 @@ Soit **plus de 95 % des mots justes** sur des carnets pleins d'argot et de noms 
 ## Démarrage rapide
 
 **Prérequis :**
-- Docker Desktop (Windows, macOS) ou Docker Engine (Linux) ;
-- pour l'accélération GPU : une **carte NVIDIA** avec un pilote récent (sous Linux, avec le *NVIDIA Container Toolkit*). 12 Go de mémoire graphique pour la configuration par défaut ;
+- un PC avec une **carte NVIDIA** (12 Go de mémoire graphique pour la configuration par défaut) et un pilote récent ;
+- **Docker Desktop** sous Windows, ou Docker Engine avec le *NVIDIA Container Toolkit* sous Linux ;
 - un compte Telegram.
 
-> ⚠️ **Compatibilité matérielle**
-> - **NVIDIA (CUDA)** : testé et validé sur une RTX 5070.
-> - **AMD (ROCm) et Intel** : non pris en charge par l'image actuelle. Le moteur CTranslate2 propose des versions ROCm séparées, mais **nous n'avons pas de carte AMD sous la main pour les tester**. Les contributions sont les bienvenues !
-> - **Sans carte NVIDIA** (AMD, Intel, Mac…) : variante **processeur** `dst-cpu` (voir plus bas). Ça fonctionne partout, mais beaucoup plus lentement.
+> ⚠️ **Ce qui a été testé, et ce qui ne l'a pas été**
+>
+> | Configuration | État |
+> |---|---|
+> | **Windows + Docker Desktop + carte NVIDIA** (RTX 5070) | ✅ Testé et utilisé au quotidien |
+> | Linux + carte NVIDIA | Non testé. Devrait fonctionner : le conteneur est déjà un Linux, y compris sous Windows |
+> | Sans carte NVIDIA (AMD, Intel, Mac) | Non testé. Variante **processeur** `dst-cpu` (voir plus bas), fournie à titre indicatif : beaucoup plus lente |
+>
+> Les cartes AMD (ROCm) ne sont pas prises en charge par l'image actuelle : nous n'en avons pas pour tester. Les contributions sont les bienvenues !
 
 ### 1. Créer le bot Telegram (5 minutes, une seule fois)
 
@@ -117,7 +122,7 @@ Soit **plus de 95 % des mots justes** sur des carnets pleins d'argot et de noms 
 
 ### 2. Installer et lancer DST
 
-> 💡 Sous Windows et macOS, **lancer Docker Desktop d'abord** et attendre « Engine running » : sans lui, aucune commande `docker` ne fonctionne. Pour un bot toujours disponible : *Settings → General → Start Docker Desktop when you sign in to your computer*. Le bot redémarre alors tout seul à chaque allumage du PC.
+> 💡 Sous Windows, **lancer Docker Desktop d'abord** et attendre « Engine running » : sans lui, aucune commande `docker` ne fonctionne. Pour un bot toujours disponible : *Settings → General → Start Docker Desktop when you sign in to your computer*. Le bot redémarre alors tout seul à chaque allumage du PC.
 
 ```bash
 git clone https://github.com/Shepard33/DadSpeechtoText.git
@@ -132,7 +137,7 @@ docker compose up -d --build                 # carte NVIDIA
 docker compose --profile cpu up -d dst-cpu   # ou : sans carte NVIDIA
 ```
 
-Au premier lancement, DST télécharge une seule fois le modèle Whisper (~1,6 Go) et le modèle de langage (~5 Go), puis les garde dans des volumes Docker. Attendre dans les logs la ligne **« Modèle qwen3:8b chargé à 100 % sur le GPU »**.
+Au premier lancement, DST télécharge une seule fois le modèle Whisper (~1,6 Go) et le modèle de langage (~5 Go), puis les garde dans des volumes Docker. Attendre dans les logs la ligne **« Modèle qwen3:8b chargé à 100 % sur le GPU »**. En variante processeur, la ligne est **« Modèle qwen3:8b chargé en mode processeur »**.
 
 ### 3. Autoriser les utilisateurs
 
@@ -167,6 +172,8 @@ Le bot est **privé** : il ne répond qu'aux identifiants Telegram listés dans 
 ```bash
 docker compose logs -f dst      # suivre ce que fait le bot
 docker compose down             # arrêter le bot
+
+# En variante processeur, remplacer dst par dst-cpu dans ces commandes.
 
 # Transcrire un fichier sans passer par Telegram (fichier déposé dans audio/) :
 docker compose run --rm dst transcribe /audio/mon_memo.m4a --save --proofread

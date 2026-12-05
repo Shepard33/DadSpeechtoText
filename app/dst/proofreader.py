@@ -5,6 +5,7 @@ oublie des accords et ponctue mal un texte dicté en style télégraphique.
 Le LLM corrige ces erreurs de forme, sans jamais toucher au fond.
 """
 
+import os
 import json
 import logging
 import time
@@ -164,7 +165,10 @@ class Proofreader:
             if model.get("name") != self.config.model and model.get("model") != self.config.model:
                 continue
             size, vram = model.get("size", 0), model.get("size_vram", 0)
-            if size and vram >= size:
+            if os.getenv("WHISPER_DEVICE", "cuda") == "cpu":
+                # Variante processeur (dst-cpu) : pas de GPU, c'est voulu
+                log.info("Modèle %s chargé en mode processeur (relecture plus lente, c'est normal)", self.config.model)
+            elif size and vram >= size:
                 log.info("Modèle %s chargé à 100 %% sur le GPU", self.config.model)
             else:
                 percent = int(vram * 100 / size) if size else 0
