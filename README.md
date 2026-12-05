@@ -110,7 +110,8 @@ Soit **plus de 95 % des mots justes** sur des carnets pleins d'argot et de noms 
 > |---|---|
 > | **Windows + Docker Desktop + carte NVIDIA** (RTX 5070) | ✅ Testé et utilisé au quotidien |
 > | Linux + carte NVIDIA | Non testé. Devrait fonctionner : le conteneur est déjà un Linux, y compris sous Windows |
-> | Sans carte NVIDIA (AMD, Intel, Mac) | Non testé. Variante **processeur** `dst-cpu` (voir plus bas), fournie à titre indicatif : beaucoup plus lente |
+> | Mac Apple Silicon (M2, 8 Go), variante **processeur** `dst-cpu` | ✅ Construction et transcription testées : modèle `small`, 61 s d'audio transcrites en 8,8 s. Relecture et agent non testés, faute de mémoire (16 Go conseillés) |
+> | Autres machines sans carte NVIDIA (AMD, Intel) | Non testé. Même variante **processeur** `dst-cpu` (voir plus bas) : beaucoup plus lente |
 >
 > Les cartes AMD (ROCm) ne sont pas prises en charge par l'image actuelle : nous n'en avons pas pour tester. Les contributions sont les bienvenues !
 
