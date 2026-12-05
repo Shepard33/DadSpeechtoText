@@ -8,6 +8,8 @@
 
 Projet réalisé pour l'[ASUS Agent Computer Challenge](https://www.asus.com/microsite/agent-computer/fr/), catégorie *Developer*.
 
+**Sommaire :** [L'histoire](#lhistoire) · [Ce que fait DST](#ce-que-fait-dst) · [Architecture](#architecture) · [Résultats mesurés](#résultats-mesurés) · [Démarrage rapide](#démarrage-rapide) · [Comment ça marche](#comment-ça-marche) · [Limites connues](#limites-connues) · [Confidentialité](#confidentialité) · [Évolutions prévues](#évolutions-prévues)
+
 ---
 
 ## L'histoire
